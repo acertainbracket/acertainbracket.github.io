@@ -1,33 +1,44 @@
 const nodeMode = ["localhost", "127.0.0.1"].includes(window.location.hostname) && !window.navigator.onLine;
+
 let ComputeEngine;
+let LATEX_DICTIONARY;
+let LatexSyntax;
 let MathfieldElement;
 let mathVirtualKeyboard;
+
+const importModules = ([
+  {
+    ComputeEngine: ce,
+    LatexSyntax: ls,
+    LATEX_DICTIONARY,
+  },
+  {default: p},
+  {MathfieldElement: me, initVirtualKeyboardInCurrentBrowsingContext: initKeyboard}
+]) => {
+  const mvk = initKeyboard();
+  const ld = LATEX_DICTIONARY;
+  onModuleLoad(ce, ld, ls, p, me, mvk);
+};
+
 if (nodeMode) {
   Promise.all([
     import("./node_modules/@cortex-js/compute-engine/dist/compute-engine.esm.js"),
     import("./node_modules/p5/lib/p5.esm.js"),
     import("./node_modules/mathlive/mathlive.min.mjs"),
-  ]).then(([
-    {ComputeEngine: ce},
-    {default: p},
-    {MathfieldElement: me, initVirtualKeyboardInCurrentBrowsingContext: initKeyboard}
-  ]) => {
-    const mvk = initKeyboard();
-    onModuleLoad(ce, p, me, mvk);
-  })
+  ]).then(importModules)
 } else {
   Promise.all([
-    import("https://unpkg.com/@cortex-js/compute-engine@0.30.2?module"),
-    import("https://cdn.jsdelivr.net/npm/p5@2.0.4/lib/p5.esm.js"),
-    import("https://unpkg.com/mathlive@0.107.0?module"),
-  ]).then(([
-    {ComputeEngine: ce},
-    {default: p},
-    {MathfieldElement: me, initVirtualKeyboardInCurrentBrowsingContext: initKeyboard}
-  ]) => {
-    const mvk = initKeyboard();
-    onModuleLoad(ce, p, me, mvk);
-  })
+    import("https://unpkg.com/@cortex-js/compute-engine@0.55.6?module"),
+    import("https://cdn.jsdelivr.net/npm/p5@2.2.3/lib/p5.esm.js"),
+    import("https://unpkg.com/mathlive@0.108.3?module"),
+]).then(importModules);
+}
+const parseFunctionSymbol = symbol => {
+  if (!Array.isArray(symbol)) {
+    return symbol
+  }
+  return `${symbol[1]}_${symbol[2]}`;
+  //return `${symbol[1]}_${symbol[2][1]}_${symbol[2][2]}`;
 }
 const fix = s => ({insert: s, label: s,  shift: s.toUpperCase()})
 const operations = [
@@ -63,10 +74,10 @@ const operations = [
       latex: "\\scriptscriptstyle{\\frac{#?}{#?}}",
       insert: "\\frac{#?}{#?}"
     },
-    {latex: "#@^{#?}", shift: "#@^{\\circ #?}"},
+    {latex: "#@^{#?}"},
     {latex: "\\sqrt{#?}"}, 
     {latex: "\\left(#0 \\right)"},
-    {latex: "\\llbracket#0\\rrbracket"},
+    {latex: "\\left[#0\\right]"},
     {latex: "|#?|", shift: "\\Vert#?\\Vert"},
     {latex: "\\left\\lfloor#0\\right\\rfloor", shift: "\\left\\lceil#0\\right\\rceil"},
   ],
@@ -94,11 +105,14 @@ const greekLayout = withOperations => ({
     commands,
   ]
 });
+let glslLoopID = 0;
 
-async function onModuleLoad(ce, p, me, mvk) {
+async function onModuleLoad(ce, ld, ls, p, me, mvk) {
   ComputeEngine = ce;
   MathfieldElement = me;
-  mathVirtualKeyboard = mvk
+  mathVirtualKeyboard = mvk;
+  LATEX_DICTIONARY = ld.flat();
+  LatexSyntax = ls;
 
   const url  = new URL(window.location.href);
   const example = url.searchParams.get("example");
@@ -127,14 +141,14 @@ const fixPad = (s, n) => {
   const padLength = l => {
     let i = 0;
     while (i < l.length) {
-        if (l.charAt(i) != " ") {
-          return i;
-        }
-        i++;
+      if (l.charAt(i) != " ") {
+        return i;
+      }
+      i++;
     }
     return 0;
   }
-  
+
   const lines = s.split("\n").splice(1);
   return lines.map(l => l.substring(padLength(lines[0]))).join("\n")
 }
@@ -231,18 +245,14 @@ const constantSelectorsMap = {
 const constantSelectorsReverseMap = reverseMapping(constantSelectorsMap);
 const constantSelectors = Object.keys(constantSelectorsMap);
 
-const equationInlineShortcuts = {
-  "[": "\\llbracket",
-  "]": "\\rrbracket",
-}
-
 const brightnessEquationElement = document.querySelector("#equation");
 brightnessEquationElement.inlineShortcuts = {
   ...brightnessEquationElement.inlineShortcuts,
-  ...equationInlineShortcuts,
 };
 
-let objIterations = {};
+let compIterations = {};
+let sumIterations = {};
+let prodIterations = {};
 let symbolsMap = {};
 let symbolLineMap = new Map();
 let mainOutputGLSLSignature = "float";
@@ -285,21 +295,21 @@ let sketch = p5 => {
         canvasAnimationMode =
           document.querySelector("#animation-mode").value;
         s.setUniform("min_value",
-          document.querySelector("#min-value").expression.compile()());
+          document.querySelector("#min-value").expression.evaluate());
         s.setUniform("max_value",
-          document.querySelector("#max-value").expression.compile()());
+          document.querySelector("#max-value").expression.evaluate());
         s.setUniform("width", canvasWidth);
         s.setUniform("height", canvasHeight);
         s.setUniform("min_x",
-          document.querySelector("#min-x").expression.compile()());
+          document.querySelector("#min-x").expression.evaluate());
         s.setUniform("max_x",
-          document.querySelector("#max-x").expression.compile()());
+          document.querySelector("#max-x").expression.evaluate());
         s.setUniform("min_y",
-          document.querySelector("#min-y").expression.compile()());
+          document.querySelector("#min-y").expression.evaluate());
         s.setUniform("max_y",
-          document.querySelector("#max-y").expression.compile()());
+          document.querySelector("#max-y").expression.evaluate());
         s.setUniform("unit_t",
-          document.querySelector("#unit-t").expression.compile()());
+          document.querySelector("#unit-t").expression.evaluate());
         if (canvasAnimationMode === "video") {
           p5.frameRate(canvasFrameRate);
           t0 = p5.millis();
@@ -355,6 +365,9 @@ let sketch = p5 => {
   }
 }
 
+const processLatex = latex => latex.replaceAll(/\bD\b/g, '\\mathrm{DSYMBOL}').replaceAll(/\bD_/g, '\\mathrm{DSYMBOL}_');
+const processGlsl = glsl => glsl.replaceAll("DSYMBOL", "D");
+
 const parseErrors = (fragSrc, errorString) => {
   const extraErrors = Array.from(errorString.matchAll(/:\d+/g)).map(match => match[0].substring(1));
   const lines = fragSrc.split("\n");
@@ -391,110 +404,241 @@ const parseErrors = (fragSrc, errorString) => {
       }
     }
 
-    if (errorSymbol == "brightness") {
-      document.querySelector("#equation").classList.add("error");
-    } else {
-      symbolsMap[errorSymbol].nativeElement.classList.add("error");
+    if (errorSymbol !== null) {
+      if (errorSymbol === "brightness") {
+        document.querySelector("#equation").classList.add("error");
+      } else {
+        symbolsMap[errorSymbol].nativeElement.classList.add("error");
+      }
     }
   }
 }
 
 const operationDict = {
-  "Log": node => `log(${mj2gl(node[1])})`,
-  "Cos": node => `cos(${mj2gl(node[1])})`,
-  "Arccos": node => `acos(${mj2gl(node[1])})`,
-  "Sin": node => `sin(${mj2gl(node[1])})`,
-  "Arcsin": node => `asin(${mj2gl(node[1])})`,
-  "Tan": node => `tan(${mj2gl(node[1])})`,
-  "Arctan": node => `atan(${mj2gl(node[1])})`,
-  "Sqrt": node => `sqrt(${mj2gl(node[1])})`,
-  "Floor": node => `floor(${mj2gl(node[1])})`,
-  "Ceil": node => `ceil(${mj2gl(node[1])})`,
-  "Abs": node => `abs(${mj2gl(node[1])})`,
-  "Power": node => Number.isInteger(node[2]) && node[2] < 5 ?
-  mj2gl(["Multiply",...(new Array(node[2])).fill(node[1])]) :
-  `pow(${mj2gl(node[1])}, ${mj2gl(node[2])})`,
-  "Complex": node => `complex(${mj2gl(node[1])}, ${mj2gl(node[2])})`,
-  "Re": node => `real_part(${mj2gl(node[1])})`,
-  "Add": node => node.length === 3 ?
-  `add(${mj2gl(node[1])}, ${mj2gl(node[2])})` :
-  `add(${mj2gl(node[1])}, ${mj2gl(["Add", ...node.slice(2)])})`,
-  "Negate": node => `negate(${mj2gl(node[1])})`,
-  "Multiply": node => node.length === 3 ?
-  `multiply(${mj2gl(node[1])}, ${mj2gl(node[2])})` :
-  `multiply(${mj2gl(node[1])}, ${mj2gl(["Multiply", ...node.slice(2)])})`,
-  "Norm": node => `length(${mj2gl(node[1])})`,
-  "Divide": node => `divide(${mj2gl(node[1])}, ${mj2gl(node[2])})`,
-  "Rational": node => `(${mj2gl(node[1])} / ${mj2gl(node[2])})`,
-  "Mod": node => `mod(${mj2gl(node[1])}, ${mj2gl(node[2])})`,
-  "Min": node => node.length === 3 ?
-  `min(${mj2gl(node[1])}, ${mj2gl(node[2])})` :
-  `min(${mj2gl(node[1])}, ${mj2gl(["Min", ...node.slice(2)])})`,
-  "Max": node => node.length === 3 ?
-  `max(${mj2gl(node[1])}, ${mj2gl(node[2])})` :
-  `max(${mj2gl(node[1])}, ${mj2gl(["Max", ...node.slice(2)])})`,
-  "Boole": node => `float(${mj2gl(node[1])})`,
-  "Less": node => `(${mj2gl(node[1])} < ${mj2gl(node[2])})`,
-  "LessEqual": node => `(${mj2gl(node[1])} <= ${mj2gl(node[2])})`,
-  "Equal": node => `(${mj2gl(node[1])} == ${mj2gl(node[2])})`,
-  "NotEqual": node => `(${mj2gl(node[1])} != ${mj2gl(node[2])})`,
-  "Matrix": node =>
-  `vec${node[1].length - 1}(${node[1].slice(1).map(entry => mj2gl(entry[1]))})`,
-  "Subscript": node => `${mj2gl(node[1])}_${mj2gl(node[2])}`,
-  "Apply": node => `${mj2gl(node[1])}(${node.slice(2).map(mj2gl).join(",")})`,
-  "Tuple": node => {
-    if (node?.[1]?.[0] === "Power") {
-      const functionSymbol = node[1][1]?.[0] === "Subscript" ?
-        `${node[1][1][1]}_${node[1][1][2]}`: node[1][1];
-      if (!Object.hasOwn(objIterations, functionSymbol)) {
-        objIterations[functionSymbol] = []
+  "Log": (node, topLevelPrefixStrings, prefixStrings) => `log(${mj2gl(node[1], topLevelPrefixStrings, prefixStrings)})`,
+  "Cos": (node, topLevelPrefixStrings, prefixStrings) => `cos(${mj2gl(node[1], topLevelPrefixStrings, prefixStrings)})`,
+  "Arccos": (node, topLevelPrefixStrings, prefixStrings) => `acos(${mj2gl(node[1], topLevelPrefixStrings, prefixStrings)})`,
+  "Sin": (node, topLevelPrefixStrings, prefixStrings) => `sin(${mj2gl(node[1], topLevelPrefixStrings, prefixStrings)})`,
+  "Arcsin": (node, topLevelPrefixStrings, prefixStrings) => `asin(${mj2gl(node[1], topLevelPrefixStrings, prefixStrings)})`,
+  "Tan": (node, topLevelPrefixStrings, prefixStrings) => `tan(${mj2gl(node[1], topLevelPrefixStrings, prefixStrings)})`,
+  "Arctan": (node, topLevelPrefixStrings, prefixStrings) => `atan(${mj2gl(node[1], topLevelPrefixStrings, prefixStrings)})`,
+  "Sqrt": (node, topLevelPrefixStrings, prefixStrings) => `sqrt(${mj2gl(node[1], topLevelPrefixStrings, prefixStrings)})`,
+  "Floor": (node, topLevelPrefixStrings, prefixStrings) => `floor(${mj2gl(node[1], topLevelPrefixStrings, prefixStrings)})`,
+  "Ceil": (node, topLevelPrefixStrings, prefixStrings) => `ceil(${mj2gl(node[1], topLevelPrefixStrings, prefixStrings)})`,
+  "Abs": (node, topLevelPrefixStrings, prefixStrings) => `abs(${mj2gl(node[1], topLevelPrefixStrings, prefixStrings)})`,
+  "Power": (node, topLevelPrefixStrings, prefixStrings) => {
+    if (Object.hasOwn(symbolsMap, parseMjSymbol(node?.[1]))) {
+      const functionSymbol = parseMjSymbol(node?.[1])
+      if (!Object.hasOwn(compIterations, functionSymbol)) {
+        compIterations[functionSymbol] = []
       }
-      objIterations[functionSymbol].push({
+      compIterations[functionSymbol].push({
         symbol: functionSymbol,
-        amount: node[1][2][2],
+        amount: node[2],
         ...symbolsMap[functionSymbol]
       });
-      if (node?.[2]?.[0] === "Tuple") {
-        let inputs = node[2].slice(1).map(
-          (child, index) =>
-          symbolsMap[functionSymbol].inputSignature[index] === "complex" ?
-          `injection_map(${mj2gl(child)})` :
-          mj2gl(child))
-        return `iterate_${functionSymbol}_${node[1][2][2]}(${inputs.join(",")})`;
-      }
-      let input = symbolsMap[functionSymbol].inputSignature[0] === "complex" ?
-        `injection_map(${mj2gl(node[2])})` : mj2gl(node[2]);
-      return `iterate_${functionSymbol}_${node[1][2][2]}(${input})`;
+      return `${functionSymbol}_iterate_${node[2]}`;
     }
-    return "to_tuple(" + node.slice(1).map(mj2gl).join(",") + ")";
-  }
+    if (Number.isInteger(node[2]) && node[2] <= 4) {
+      return `power_${node[2]}(${mj2gl(node[1], topLevelPrefixStrings, prefixStrings)})`;
+    }
+    return `power(${mj2gl(node[1], topLevelPrefixStrings, prefixStrings)}, ${mj2gl(node[2], topLevelPrefixStrings, prefixStrings)})`;
+  },
+  "Complex": (node, topLevelPrefixStrings, prefixStrings) => `complex(${mj2gl(node[1], topLevelPrefixStrings, prefixStrings)}, ${mj2gl(node[2], topLevelPrefixStrings, prefixStrings)})`,
+  "Re": (node, topLevelPrefixStrings, prefixStrings) => `real_part(${mj2gl(node[1], topLevelPrefixStrings, prefixStrings)})`,
+  "Add": (node, topLevelPrefixStrings, prefixStrings) => {
+    if (prefixStrings === null) {
+      return node.length === 3 ?
+        `${mj2gl(node[1], topLevelPrefixStrings, prefixStrings)} + ${mj2gl(node[2], topLevelPrefixStrings, prefixStrings)}` :
+        `${mj2gl(node[1], topLevelPrefixStrings, prefixStrings)} + (${mj2gl(["Add", ...node.slice(2)], topLevelPrefixStrings, prefixStrings)})`;
+    }
+    return node.length === 3 ?
+      `add(${mj2gl(node[1], topLevelPrefixStrings, prefixStrings)}, ${mj2gl(node[2], topLevelPrefixStrings, prefixStrings)})` :
+      `add(${mj2gl(node[1], topLevelPrefixStrings, prefixStrings)}, ${mj2gl(["Add", ...node.slice(2)], topLevelPrefixStrings, prefixStrings)})`;
+  },
+  "Subtract": (node, topLevelPrefixStrings, prefixStrings) => mj2gl(["Add", node[1], ["Negate", node[2]]], topLevelPrefixStrings, prefixStrings),
+  "Negate": (node, topLevelPrefixStrings, prefixStrings) => prefixStrings === null ? `-1.0 * (${mj2gl(node[1], topLevelPrefixStrings, prefixStrings)})` : `negate(${mj2gl(node[1], topLevelPrefixStrings, prefixStrings)})`,
+  "Multiply": (node, topLevelPrefixStrings, prefixStrings) => {
+    if (prefixStrings === null) {
+      return node.length === 3 ?
+        `${mj2gl(node[1], topLevelPrefixStrings, prefixStrings)} * ${mj2gl(node[2], topLevelPrefixStrings, prefixStrings)}` :
+        `${mj2gl(node[1], topLevelPrefixStrings, prefixStrings)} * (${mj2gl(["Multiply", ...node.slice(2)], topLevelPrefixStrings, prefixStrings)})`;
+    }
+    return node.length === 3 ?
+      `multiply(${mj2gl(node[1], topLevelPrefixStrings, prefixStrings)}, ${mj2gl(node[2], topLevelPrefixStrings, prefixStrings)})` :
+      `multiply(${mj2gl(node[1], topLevelPrefixStrings, prefixStrings)}, ${mj2gl(["Multiply", ...node.slice(2)], topLevelPrefixStrings, prefixStrings)})`;
+  },
+  "Norm": (node, topLevelPrefixStrings, prefixStrings) => `length(${mj2gl(node[1], topLevelPrefixStrings, prefixStrings)})`,
+  "Divide": (node, topLevelPrefixStrings, prefixStrings) => `divide(${mj2gl(node[1], topLevelPrefixStrings, prefixStrings)}, ${mj2gl(node[2], topLevelPrefixStrings, prefixStrings)})`,
+  "Rational": (node, topLevelPrefixStrings, prefixStrings) => `(${mj2gl(node[1], topLevelPrefixStrings, prefixStrings)} / ${mj2gl(node[2], topLevelPrefixStrings, prefixStrings)})`,
+  "Mod": (node, topLevelPrefixStrings, prefixStrings) => `mod(${mj2gl(node[1], topLevelPrefixStrings, prefixStrings)}, ${mj2gl(node[2], topLevelPrefixStrings, prefixStrings)})`,
+  "Min": (node, topLevelPrefixStrings, prefixStrings) => node.length === 3 ?
+  `min(${mj2gl(node[1], topLevelPrefixStrings, prefixStrings)}, ${mj2gl(node[2], topLevelPrefixStrings, prefixStrings)})` :
+  `min(${mj2gl(node[1], topLevelPrefixStrings, prefixStrings)}, ${mj2gl(["Min", ...node.slice(2)], topLevelPrefixStrings, prefixStrings)})`,
+  "Max": (node, topLevelPrefixStrings, prefixStrings) => node.length === 3 ?
+  `max(${mj2gl(node[1], topLevelPrefixStrings, prefixStrings)}, ${mj2gl(node[2], topLevelPrefixStrings, prefixStrings)})` :
+  `max(${mj2gl(node[1], topLevelPrefixStrings, prefixStrings)}, ${mj2gl(["Max", ...node.slice(2)], topLevelPrefixStrings, prefixStrings)})`,
+  "CustomBoolean": (node, topLevelPrefixStrings, prefixStrings) => `float(${mj2gl(node[1], topLevelPrefixStrings, prefixStrings)})`,
+  "List": (node, topLevelPrefixStrings, prefixStrings) => `float(${mj2gl(node[1], topLevelPrefixStrings, prefixStrings)})`,
+  "Boole": (node, topLevelPrefixStrings, prefixStrings) => `float(${mj2gl(node[1], topLevelPrefixStrings, prefixStrings)})`,
+  "Not": (node, topLevelPrefixStrings, prefixStrings) => node.length === 2 ?
+  `!(${mj2gl(node[1], topLevelPrefixStrings, prefixStrings)})` : '(Error: expected single argument for not operator)',
+  "And": (node, topLevelPrefixStrings, prefixStrings) => node.length === 3 ?
+  `(${mj2gl(node[1], topLevelPrefixStrings, prefixStrings)} && ${mj2gl(node[2], topLevelPrefixStrings, prefixStrings)})` :
+  `(${mj2gl(node[1], topLevelPrefixStrings, prefixStrings)} && ${mj2gl(["And", ...node.slice(2)], topLevelPrefixStrings, prefixStrings)})`,
+  "Or": (node, topLevelPrefixStrings, prefixStrings) => node.length === 3 ?
+  `(${mj2gl(node[1], topLevelPrefixStrings, prefixStrings)} || ${mj2gl(node[2], topLevelPrefixStrings, prefixStrings)})` :
+  `(${mj2gl(node[1], topLevelPrefixStrings, prefixStrings)} || ${mj2gl(["Or", ...node.slice(2)], topLevelPrefixStrings, prefixStrings)})`,
+  "Less": (node, topLevelPrefixStrings, prefixStrings) => `(${mj2gl(node[1], topLevelPrefixStrings, prefixStrings)} < ${mj2gl(node[2], topLevelPrefixStrings, prefixStrings)})`,
+  "Greater": (node, topLevelPrefixStrings, prefixStrings) => `(${mj2gl(node[1], topLevelPrefixStrings, prefixStrings)} > ${mj2gl(node[2], topLevelPrefixStrings, prefixStrings)})`,
+  "LessEqual": (node, topLevelPrefixStrings, prefixStrings) => `(${mj2gl(node[1], topLevelPrefixStrings, prefixStrings)} <= ${mj2gl(node[2], topLevelPrefixStrings, prefixStrings)})`,
+  "GreaterEqual": (node, topLevelPrefixStrings, prefixStrings) => `(${mj2gl(node[1], topLevelPrefixStrings, prefixStrings)} >= ${mj2gl(node[2], topLevelPrefixStrings, prefixStrings)})`,
+  "Equal": (node, topLevelPrefixStrings, prefixStrings) => `(${mj2gl(node[1], topLevelPrefixStrings, prefixStrings)} == ${mj2gl(node[2], topLevelPrefixStrings, prefixStrings)})`,
+  "NotEqual": (node, topLevelPrefixStrings, prefixStrings) => `(${mj2gl(node[1], topLevelPrefixStrings, prefixStrings)} != ${mj2gl(node[2], topLevelPrefixStrings, prefixStrings)})`,
+  "Matrix": (node, topLevelPrefixStrings, prefixStrings) => {
+    const rows = node[1].length - 1;
+    const columns = node[1][1].length - 1;
+    if (columns === 1) {
+      return `vec${rows}(${node[1].slice(1).map(entry => mj2gl(entry[1], topLevelPrefixStrings, prefixStrings))})`;
+    }
+    if (columns === rows && rows <= 4) {
+      return `mat${rows}(${node[1].slice(1).map(list => list.slice(1).map(entry => mj2gl(entry, topLevelPrefixStrings, prefixStrings)))})`;
+    }
+  },
+  "Subscript": (node, topLevelPrefixStrings, prefixStrings) => `${mj2gl(node[1], topLevelPrefixStrings, prefixStrings)}_${typeof node[2] === "number" ? node[2] : mj2gl(node[2], topLevelPrefixStrings, prefixStrings)}`,
+  "Apply": (node, topLevelPrefixStrings, prefixStrings) => `${mj2gl(node[1], topLevelPrefixStrings, prefixStrings)}(${node.slice(2).map(otherNode => mj2gl(otherNode, topLevelPrefixStrings, prefixStrings)).join(",")})`,
+  "Predicate": (node, topLevelPrefixStrings, prefixStrings) => mj2gl([node[1], ...node.slice(2)], topLevelPrefixStrings, prefixStrings),
+  "InvisibleOperator": (node, topLevelPrefixStrings, prefixStrings) => {
+    if (node.length > 3) {
+      return mj2gl(["InvisibleOperator", node[1], ["InvisibleOperator", ...node.slice(2)]], topLevelPrefixStrings, prefixStrings);
+    } if (
+        node?.[1]?.[0] === "Power"
+          && Object.hasOwn(symbolsMap, parseMjSymbol(node?.[1]?.[1]))
+          && Number.isInteger(node?.[1]?.[2])
+          && node?.[1]?.[2] > 0
+          && node?.[2]?.[0] === "Delimiter"
+    ) {
+      const functionSymbol = parseFunctionSymbol(node[1][1]);
+      const amount = node[1][2];
+      const mjInputs = Array.isArray(node[2][1]) ? node[2][1].slice(1) : [node[2][1]];
+
+      if (!Object.hasOwn(compIterations, functionSymbol)) {
+        compIterations[functionSymbol] = []
+      }
+      compIterations[functionSymbol].push({
+        symbol: functionSymbol,
+        amount,
+        ...symbolsMap[functionSymbol]
+      });
+      let glInputs = mjInputs.map((child, index) =>
+          symbolsMap[functionSymbol].inputSignature[index] === "complex" ?
+            `injection_map(${mj2gl(child, topLevelPrefixStrings, prefixStrings)})` :
+            mj2gl(child, topLevelPrefixStrings, prefixStrings))
+      return `${functionSymbol}_iterate_${amount}(${glInputs.join(",")})`;
+    } if (node?.[1]?.[0] === "Power" && node?.[1]?.[2]?.[0] === "InvisibleOperator" && node?.[1]?.[2]?.[1]?.[2]?.[1] === "'\\circ'") {
+      return mj2gl(["Tuple", ["Power", node?.[1]?.[1], ['', '', node?.[1]?.[2]?.[2]]], ["Tuple", ...node?.[2]?.[1].slice(1)]], topLevelPrefixStrings, prefixStrings);
+    } if (node?.[2]?.[0] === "Delimiter" && node?.[2]?.[1]?.[0] === "Sequence") {
+      return mj2gl([node?.[1], ...node?.[2]?.[1].slice(1)], topLevelPrefixStrings, prefixStrings);
+    } if (node?.[2]?.[0] === "Delimiter" && Object.hasOwn(symbolsMap, parseMjSymbol(node?.[1]))) {
+      return mj2gl([node?.[1], node?.[2]?.[1]], topLevelPrefixStrings, prefixStrings);
+    }
+    return mj2gl(["Multiply", ...node.slice(1)], topLevelPrefixStrings, prefixStrings)
+  },
+  "Delimiter": (node, topLevelPrefixStrings, prefixStrings) => mj2gl(node[1], topLevelPrefixStrings, prefixStrings),
+  "Sequence": (node, topLevelPrefixStrings, prefixStrings) => mj2gl(["Tuple", ...node.slice(1)], topLevelPrefixStrings, prefixStrings),
+  "Tuple": (node, topLevelPrefixStrings, prefixStrings) => "to_tuple(" + node.slice(1).map(value => mj2gl(value, topLevelPrefixStrings, prefixStrings)).join(",") + ")",
+  "Sum": (node, topLevelPrefixStrings, prefixStrings) => {
+    const loopVariable = node?.[2]?.[1];
+    const newPrefixStrings = [];
+    const currentLoopID = glslLoopID;
+    glslLoopID++;
+    const innerGLSL = mj2gl(node?.[1], topLevelPrefixStrings, newPrefixStrings);
+    const loopVariableDeclaration = fixPad(`
+      float ${loopVariable} = 0.0;
+    `);
+    if (!prefixStrings.includes(loopVariableDeclaration)) {
+      topLevelPrefixStrings.push(loopVariableDeclaration);
+      topLevelPrefixStrings.push(fixPad(`
+        addable loop_${currentLoopID} = addable_zero;
+      `));
+    }
+    prefixStrings.push(fixPad(`
+      loop_${currentLoopID} = addable_zero;
+      for (float ${loopVariable} = ${mj2gl(node?.[2]?.[2], null, null)}; ${loopVariable} <= ${mj2gl(node?.[2]?.[3], null, null)}; ${loopVariable}++) {
+        ${newPrefixStrings.join("\n").split("\n").join(`
+        `)}
+        loop_${currentLoopID} = summation_add(loop_${currentLoopID}, ${innerGLSL});
+      }
+      `));
+    return `convert_addable(loop_${currentLoopID}, ${innerGLSL})`;
+  },
+  "Factorial": (node, topLevelPrefixStrings, prefixStrings) => `factorial(${mj2gl(node[1], topLevelPrefixStrings, prefixStrings)})`,
+  "Product": (node, topLevelPrefixStrings, prefixStrings) => {
+    const loopVariable = node?.[2]?.[1];
+    const newPrefixStrings = [];
+    const currentLoopID = glslLoopID;
+    glslLoopID++;
+    const innerGLSL = mj2gl(node?.[1], topLevelPrefixStrings, newPrefixStrings);
+    const loopVariableDeclaration = fixPad(`
+      float ${loopVariable} = 0.0;
+    `);
+    if (!prefixStrings.includes(loopVariableDeclaration)) {
+      topLevelPrefixStrings.push(loopVariableDeclaration);
+      topLevelPrefixStrings.push(fixPad(`
+        multiplicable loop_${currentLoopID} = multiplicable_one;
+      `));
+    }
+    
+    prefixStrings.push(fixPad(`
+      loop_${currentLoopID} = multiplicable_one;
+      for (float ${loopVariable} = ${mj2gl(node?.[2]?.[2], null, null)}; ${loopVariable} <= ${mj2gl(node?.[2]?.[3], null, null)}; ${loopVariable}++) {
+        ${newPrefixStrings.join("\n").split("\n").join(`
+        `)}
+        loop_${currentLoopID} = product_multiply(loop_${currentLoopID}, ${innerGLSL});
+      }`));
+    return `convert_multiplicable(loop_${currentLoopID}, ${innerGLSL})`;
+  },
+  "Determinant": (node, topLevelPrefixStrings, prefixStrings) => `determinant(${mj2gl(node[1], topLevelPrefixStrings, prefixStrings)})`,
 }
 
-function mj2gl(node) {
+function mj2gl(node, topLevelPrefixStrings, prefixStrings) {
   if (Array.isArray(node)) {
     if (node[0] in operationDict) {
-      return operationDict[node[0]](node);
+      return operationDict[node[0]](node, topLevelPrefixStrings, prefixStrings);
     } else {
       if (node[0] === "Error") {
         return node;
-      } else if (!symbolsMap[node[0]]) {
+      }
+      const functionSymbol = parseMjSymbol(node[0]);
+      if (!symbolsMap[functionSymbol]) {
         return `ERROR(${node[0]} is not defined)`;
       } else {
-        return node[0]+"(" + node.slice(1).map((child, index) =>
-          symbolsMap[node[0]].inputSignature[index] === "complex" &&
-          symbolsMap[node[0]].inputSignature.length === node.slice(1).length ?
-          `injection_map(${mj2gl(child)})` :
-          mj2gl(child)).join(",") + ")";
+        return functionSymbol+"(" + node.slice(1).map((child, index) =>
+          symbolsMap[functionSymbol].inputSignature[index] === "complex" &&
+          symbolsMap[functionSymbol].inputSignature.length === node.slice(1).length ?
+          `injection_map(${mj2gl(child, topLevelPrefixStrings, prefixStrings)})` :
+          mj2gl(child, topLevelPrefixStrings, prefixStrings)).join(",") + ")";
       }
     }
   } else if (typeof node === "number"){
     const strRep = node.toString();
-    return `float_identity(${strRep.includes(".") ? strRep : strRep + ".0"})`;
+    const strFormat = strRep.includes(".") ? strRep : strRep + ".0";
+    return prefixStrings === null ? strFormat : `float_identity(${strFormat})`;
   } else if (["x","y","t","Pi","ExponentialE"].includes(node)){
     return node;
   } else {
     return node;
   }
+}
+
+function parseMjSymbol(node) {
+  if (Array.isArray(node)) {
+    if (node[0] === "Subscript") {
+      return `${parseMjSymbol(node[1])}_${parseMjSymbol(node[2])}`;
+    } 
+    return `(Error: expected symbol but got ${node})`;
+  }
+  return node;
 }
 
 function declareFunctions(definitionElements) {
@@ -508,35 +652,17 @@ function declareFunctions(definitionElements) {
     precedence: 390,
   };
 
-  const r2Symbol = {
-    name: "RealNumbers2",
-    latexTrigger: ["\\R^2"],
-    kind: "expression",
-  };
+  const filterPredicates = [
+    x => !["Multiply"].includes(x.name),
+  ];
 
-  const r3Symbol = {
-    name: "RealNumbers3",
-    latexTrigger: ["\\R^3"],
-    kind: "expression",
-  };
-
-  const r4Symbol = {
-    name: "RealNumbers4",
-    latexTrigger: ["\\R^4"],
-    kind: "expression",
-  };
-
-  computeEngine.latexDictionary = computeEngine.latexDictionary.concat([
-    cartesianProductSymbol, r2Symbol, r3Symbol, r4Symbol,
-  ]);
+  computeEngine.latexDictionary = new LatexSyntax({
+    dictionary: [
+      cartesianProductSymbol,
+    ]
+  });
   MathfieldElement.computeEngine = computeEngine;
 
-  const parseFunctionSymbol = symbol => {
-    if (!Array.isArray(symbol)) {
-      return symbol
-    }
-    return `${symbol[1]}_${symbol[2][1]}_${symbol[2][2]}`;
-  }
 
   const functionDeclarations = [];
   const allSignatures = new Set(["float_float_float"]);
@@ -548,45 +674,41 @@ function declareFunctions(definitionElements) {
       definitionElement.querySelector(".user-function-equation");
     const inputsElement =
       definitionElement.querySelector(".user-function-inputs");
-    const functionSymbol =
-      parseFunctionSymbol(JSON.parse(symbolElement.getValue("math-json")));
+    const functionSymbol = parseMjSymbol(computeEngine.parse(processLatex(symbolElement.getValue()), {form: 'raw'}).json);
     const functionInputs =
       JSON.parse(inputsElement.getValue("math-json"));
     const variables =
       Array.isArray(functionInputs) ? functionInputs.slice(1) : [functionInputs];
 
     const mathjson2glsl = {
-      "RealNumbers": "float",
-      "ComplexNumbers": "complex",
-      "RealNumbers2": "vec2",
-      "RealNumbers3": "vec3",
-      "RealNumbers4": "vec4",
-      //"R__3_doublestruck": "vec3",
+      '"RealNumbers"': "float",
+      '["Power","RealNumbers",2]': "vec2",
+      '["Power","RealNumbers",3]': "vec3",
+      '["Power","RealNumbers",4]': "vec4",
+      '["Power","RealNumbers",["Multiply",2,2]]': 'mat2',
+      '["Power","RealNumbers",["Multiply",3,3]]': 'mat3',
+      '["Power","RealNumbers",["Multiply",4,4]]': 'mat4',
+      '"ComplexNumbers"': "complex",
     }
 
     const inputSignatureElement =
       definitionElement.querySelector(".user-function-input-signature");
-    const inputSignatureTree =
-      JSON.parse(inputSignatureElement.getValue("math-json"));
+    const inputSignatureTreeLatex = inputSignatureElement.getValue();
+    const inputSignatureTree = computeEngine.parse(inputSignatureTreeLatex, {form: 'raw'}).json;
+
     let currentNode = inputSignatureTree;
-    const inputSignature = [];
-    while (Array.isArray(currentNode)) {
-      inputSignature.push(mathjson2glsl[currentNode[1]]);
-      currentNode = currentNode[2];
-    }
-    inputSignature.push(mathjson2glsl[currentNode]);
+    const inputSignature = Object.hasOwn(mathjson2glsl, JSON.stringify(inputSignatureTree)) ?
+      [mathjson2glsl[JSON.stringify(inputSignatureTree)]] :
+      inputSignatureTree.slice(1).map(node => mathjson2glsl[JSON.stringify(node)])
 
     const outputSignatureElement =
       definitionElement.querySelector(".user-function-output-signature");
-    const outputSignatureTree =
-      JSON.parse(outputSignatureElement.getValue("math-json"));
+    const outputSignatureTreeLatex = outputSignatureElement.getValue();
+    const outputSignatureTree = computeEngine.parse(outputSignatureTreeLatex, {form: 'raw'}).json;
     currentNode = outputSignatureTree;
-    const outputSignature = [];
-    while (Array.isArray(currentNode)) {
-      outputSignature.push(mathjson2glsl[currentNode[1]]);
-      currentNode = currentNode[2];
-    }
-    outputSignature.push(mathjson2glsl[currentNode]);
+    const outputSignature = Object.hasOwn(mathjson2glsl, JSON.stringify(outputSignatureTree)) ?
+      [mathjson2glsl[JSON.stringify(outputSignatureTree)]] :
+      outputSignatureTree.slice(1).map(node => mathjson2glsl[JSON.stringify(node)]);
 
     if (inputSignature.length > 1) {
       allSignatures.add(inputSignature.join("_"));
@@ -619,7 +741,7 @@ function defineConstants(constantElements) {
     const symbolElement = constantElement.querySelector(".user-constant-symbol");
     const valueElement = constantElement.querySelector(".user-constant-value");
     const symbolString = JSON.parse(symbolElement.getValue("math-json"));
-    const valueString = mj2gl(JSON.parse(valueElement.getValue("math-json")));
+    const valueString = mj2gl(JSON.parse(valueElement.getValue("math-json")), null);
     return fixPad(`
       #define ${symbolString} ${valueString}`);
   });
@@ -649,28 +771,39 @@ function generateFunctions(
     inputSignature,
     outputSignature,
   }) => {
-    const math = mj2gl(JSON.parse(equationElement.getValue("math-json")))
+    const prefixStrings = []
+    const topLevelPrefixStrings = [];
+    const latex = processLatex(equationElement.getValue());
+    const mathJSON = equationComputeEngine.parse(latex, {form: 'raw'}).json
+    const glsl = mj2gl(mathJSON, topLevelPrefixStrings, prefixStrings)
     return fixPad(`
         ${outputSignature.join("_")} ${functionSymbol}(${
           variables.map((variable, i) => `${inputSignature[i]} ${variable}`).join(", ")
         }) {
-          return ${math};
+          ${topLevelPrefixStrings.join("\n").split("\n").join(`
+          `)}
+          ${prefixStrings.join("\n").split("\n").join(`
+          `)}
+          return ${glsl};
         }`) + (inputSignature.length > 1 ? "\n" + fixPad(`
         ${outputSignature.join("_")} ${functionSymbol}(${inputSignature.join("_")} tuple) {
           return ${functionSymbol}(${inputSignature.map((_, i) => `tuple.arg${i}`).join(", ")});
-        }`) : "") + "\n" + (Object.hasOwn(objIterations, functionSymbol) ?  (objIterations[functionSymbol].map(({symbol, amount}) => (inputSignature.length > 1 ? fixPad(`
-        ${outputSignature.join("_")} iterate_${symbol}_${amount}(${
+        }`) : "") + "\n" + (
+          Object.hasOwn(compIterations, functionSymbol) ?
+            (compIterations[functionSymbol].map(({symbol, amount}) => (
+              inputSignature.length > 1 ? fixPad(`
+        ${outputSignature.join("_")} ${symbol}_iterate_${amount}(${
           inputSignature.map((type, i) => `${type} arg${i}`).join(", ")
         }) {
           ${outputSignature.join("_")} value = to_tuple(${inputSignature.map((type, i) => `arg${i}`).join(",")});
-          for (int i = 0; i < ${amount}; i++) {
+          for (int loopIndex = 0; loopIndex < ${amount}; loopIndex++) {
             value = ${symbol}(value);
           }
           return value;
         }`) : "") + "\n" + fixPad(`
-        ${outputSignature.join("_")} iterate_${symbol}_${amount}(${inputSignature.join("_")} arg) {
+        ${outputSignature.join("_")} ${symbol}_iterate_${amount}(${inputSignature.join("_")} arg) {
           ${outputSignature.join("_")} value = arg;
-          for (int i = 0; i < ${amount}; i++) {
+          for (int loopIndex = 0; loopIndex < ${amount}; loopIndex++) {
             value = ${symbol}(value);
           }
           return value;
@@ -682,7 +815,10 @@ function generateFunctions(
 }
 
 function generateGLSL() {
-  objIterations = {};
+  glslLoopID = 0;
+  compIterations = {};
+  sumIterations = {};
+  prodIterations = {};
   symbolsMap = {};
   symbolLineMap = new Map();
 
@@ -696,34 +832,57 @@ function generateGLSL() {
 
   const equationComputeEngine = new ComputeEngine();
 
+  equationComputeEngine.declare("CustomBoolean", `(x: number)-> number`);
+  equationComputeEngine.declare("Predicate", `(x: number)-> number`);
+  equationComputeEngine.declare("CustomImaginaryUnit", "number");
+  equationComputeEngine.declare("Re", `(x:number)->number`);
+  equationComputeEngine.declare("Circ", `(x:number)->number`);
+
+  let symbols = [
+    {
+      name: "CustomImaginaryUnit",
+      latexTrigger: "i",
+      kind: "symbol",
+    },
+    {
+      name: "CustomBoole",
+      openTrigger: "\\llbracket",
+      closeTrigger: "\\rrbracket",
+      kind: "matchfix",
+      parse: (e, n) => ["CustomBoolean", n]
+    },
+    {
+      name: "CustomBoolean",
+      kind: "function",
+    },
+    {
+      name: "Circ",
+      latexTrigger: "\\circ",
+      kind: "function",
+    },
+  ];
+
   let declared = new Set();
   for (let {functionSymbol, variables} of functionDeclarations) {
-    const symbolString = functionSymbol.charAt(0);
+    const symbolString = parseFunctionSymbol(functionSymbol);
 
     if (!declared.has(symbolString)) {
-      equationComputeEngine.declare(symbolString, `(x:any)->number`);
+      equationComputeEngine.declare(symbolString, `(x:number)->number`);
       declared.add(symbolString);
     }
   }
-  equationComputeEngine.declare("Re", `(x:any)->number`);
 
-  const iSymbol = {
-    name: "CustomImaginaryUnit",
-    latexTrigger: "i",
-    kind: "symbol",
-  };
+  const dictionary = [
+      ...LATEX_DICTIONARY,
+      ...symbols
+    ];
+  equationComputeEngine.latexDictionary = new LatexSyntax({dictionary});
 
-  equationComputeEngine.latexDictionary =
-    equationComputeEngine.latexDictionary.filter(a => a.parse !== "ImaginaryUnit");
-  equationComputeEngine.latexDictionary =
-    equationComputeEngine.latexDictionary.concat([iSymbol]);
-
-  equationComputeEngine.declare("CustomImaginaryUnit", "number");
-
-  MathfieldElement.computeEngine = equationComputeEngine;
-
-  const mathJSON = JSON.parse(brightnessEquationElement.getValue("math-json"));
-  const brightnessExpression = mj2gl(mathJSON);
+  const latex = processLatex(brightnessEquationElement.getValue());
+  const mathJSON = equationComputeEngine.parse(latex, {form: 'raw'}).json;
+  const prefixStrings = [];
+  const topLevelPrefixStrings = [];
+  const mainOutputExpression = mj2gl(mathJSON, topLevelPrefixStrings, prefixStrings);
 
   const {
     structDeclarationStrings,
@@ -751,9 +910,22 @@ function generateGLSL() {
     }`);
 
   let fragSrc = fixPad(`
+    #ifdef GL_FRAGMENT_PRECISION_HIGH
+    precision highp float;
+    #else
+    precision mediump float;
+    #endif
+    precision mediump int;
+
     #define Pi 3.1415926538
     #define ExponentialE 2.7182818284
+    #define e 2.7182818284
     #define CustomImaginaryUnit complex(0.0, 1.0)
+    #define i complex(0.0, 1.0)
+    #define addable_zero addable(complex(0., 0.), 0., mat2(0.), mat3(0.), mat4(0.), vec2(0.), vec3(0.), vec4(0.))
+    #define multiplicable_one multiplicable(complex(1., 0.), 1., mat2(1.), mat3(1.), mat4(1.))
+
+    #define MAX_MATRIX_POWER_ITERATIONS 8
 
     ${
       constantDefinitionStrings.join(`
@@ -774,6 +946,24 @@ function generateGLSL() {
     struct complex {
       float re;
       float im;
+    };
+
+    struct addable {
+      complex c;
+      float f;
+      mat2 a2;
+      mat3 a3;
+      mat4 a4;
+      vec2 v2;
+      vec3 v3;
+      vec4 v4;
+    };
+    struct multiplicable {
+      complex c;
+      float f;
+      mat2 a2;
+      mat3 a3;
+      mat4 a4;
     };
 
     ${
@@ -805,6 +995,15 @@ function generateGLSL() {
     float negate(float x) {
       return -1. * x;
     }
+    mat2 negate(mat2 m) {
+      return -1. * m;
+    }
+    mat3 negate(mat3 m) {
+      return -1. * m;
+    }
+    mat4 negate(mat4 m) {
+      return -1. * m;
+    }
     vec2 negate(vec2 v) {
       return -1. * v;
     }
@@ -825,6 +1024,15 @@ function generateGLSL() {
     }
     float add(float left, float right) {
       return left + right;
+    }
+    mat2 add(mat2 left, mat2 right) {
+      return left+right;
+    }
+    mat3 add(mat3 left, mat3 right) {
+      return left+right;
+    }
+    mat4 add(mat4 left, mat4 right) {
+      return left+right;
     }
     vec2 add(vec2 left, vec2 right) {
       return left+right;
@@ -848,6 +1056,24 @@ function generateGLSL() {
       );
     }
     float multiply(float left, float right) {
+      return left * right;
+    }
+    mat2 multiply(mat2 left, mat2 right) {
+      return left * right;
+    }
+    mat3 multiply(mat3 left, mat3 right) {
+      return left * right;
+    }
+    mat4 multiply(mat4 left, mat4 right) {
+      return left * right;
+    }
+    vec2 multiply(mat2 left, vec2 right) {
+      return left * right;
+    }
+    vec3 multiply(mat3 left, vec3 right) {
+      return left * right;
+    }
+    vec4 multiply(mat4 left, vec4 right) {
       return left * right;
     }
     vec2 multiply(vec2 left, float right) {
@@ -877,7 +1103,22 @@ function generateGLSL() {
     float multiply(vec4 left, vec4 right) {
       return dot(left,right);
     }
+    mat2 divide(mat2 left, float right) {
+      return left / right;
+    }
+    mat3 divide(mat3 left, float right) {
+      return left / right;
+    }
+    mat4 divide(mat4 left, float right) {
+      return left / right;
+    }
+    vec2 divide(vec2 left, float right) {
+      return left / right;
+    }
     vec3 divide(vec3 left, float right) {
+      return left / right;
+    }
+    vec4 divide(vec4 left, float right) {
       return left / right;
     }
     complex divide(complex left, float right) {
@@ -900,11 +1141,241 @@ function generateGLSL() {
     float divide(float left, float right) {
       return left / right;
     }
+    float power_0(float left) {
+      return 1.0;
+    }
+    complex power_0(complex left) {
+      return complex(1.0, 0.0);
+    }
+    mat2 power_0(mat2 left) {
+      return mat2(1.);
+    }
+    mat3 power_0(mat3 left) {
+      return mat3(1.);
+    }
+    mat4 power_0(mat4 left) {
+      return mat4(1.);
+    }
+    float power_1(float left) {
+      return left;
+    }
+    complex power_1(complex left) {
+      return left;
+    }
+    mat2 power_1(mat2 left) {
+      return left;
+    }
+    mat3 power_1(mat3 left) {
+      return left;
+    }
+    mat4 power_1(mat4 left) {
+      return left;
+    }
+    float power_2(float left) {
+      return left * left;
+    }
+    complex power_2(complex left) {
+      return multiply(left, left);
+    }
+    mat2 power_2(mat2 left) {
+      return left * left;
+    }
+    mat3 power_2(mat3 left) {
+      return left * left;
+    }
+    mat4 power_2(mat4 left) {
+      return left * left;
+    }
+    float power_3(float left) {
+      return left * left * left;
+    }
+    complex power_3(complex left) {
+      return multiply(left, multiply(left, left));
+    }
+    mat2 power_3(mat2 left) {
+      return left * left * left;
+    }
+    mat3 power_3(mat3 left) {
+      return left * left * left;
+    }
+    mat4 power_3(mat4 left) {
+      return left * left * left;
+    }
+    float power_4(float left) {
+      return power_2(power_2(left));
+    }
+    complex power_4(complex left) {
+      return power_2(power_2(left));
+    }
+    mat2 power_4(mat2 left) {
+      return power_2(power_2(left));
+    }
+    mat3 power_4(mat3 left) {
+      return power_2(power_2(left));
+    }
+    mat4 power_4(mat4 left) {
+      return power_2(power_2(left));
+    }
+    float power(float left, float right) {
+      return left == 0.0 && right == 0.0 ? 1.0 : pow(left, right);
+    }
+    complex cis(float x) {
+      return complex(cos(x), sin(x));
+    }
+    complex exponential(complex x) {
+      return multiply(exp(x.re), cis(x.im));
+    }
+    mat2 power(mat2 left, float right) {
+      mat2 result_x = left;
+      mat2 result_y = mat2(1.);
+      float power = floor(right);
+      for (int index = 0; index < MAX_MATRIX_POWER_ITERATIONS; index++) {
+        result_y = (power > 1.0 && mod(power, 2.0) == 1.0) ? result_x * result_y : result_y;
+        power = (power > 1.0 && mod(power, 2.0) == 1.0) ? power - 1.0 : power;
+        result_x = (power > 1.0) ? result_x * result_x : result_x;
+        power = (power > 1.0) ? power / 2.0 : power;
+      }
+      return floor(right) == 0.0 ? mat2(1.) : result_x * result_y;
+    }
+    complex power(complex left, float right) {
+      if (left.im == 0.0 && left.re == 0.0 && right == 0.0) {
+        return complex(1.0, 0.0);
+      }
+      return exponential(multiply(right, complex(log(abs(left)), atan(left.im, left.re))));
+    }
+    complex power(float left, complex right) {
+      return multiply(pow(left, right.re), cis(right.im * log(left)));
+    }
+    complex power(complex left, complex right) {
+      if (left.im == 0.0 && left.re == 0.0 && right.im == 0.0 && right.re == 0.0) {
+        return complex(1.0, 0.0);
+      }
+      return exponential(multiply(right, complex(log(abs(left)), atan(left.im, left.re))));
+    }
     float atanh(float x) {
       return 0.5 * (log(1.0 + x) - log(1.0 - x));
     }
     float tanh(float x) {
       return (exp(2.0 * x) - 1.0)/(exp(2.0 * x) + 1.0); 
+    }
+    float factorial(float x) {
+      // 21! is larger than the maximum precision so we stop the loop at 21
+      float result = 1.0;
+      for (float factorial_index = 2.0; factorial_index < 22.0; factorial_index++) {
+        result *= (x >= factorial_index) ? factorial_index : 1.0;
+      }
+      return result;
+    }
+    float determinant(mat2 m) {
+      return m[0][0] * m[1][1] - m[1][0] * m[0][1];
+    }
+    float determinant(mat3 m) {
+      float c00 = m[1][1] * m[2][2] - m[2][1] * m[1][2];
+      float c01 = m[1][0] * m[2][2] - m[2][0] * m[1][2];
+      float c02 = m[1][0] * m[2][1] - m[2][0] * m[1][1];
+      return m[0][0] * c00 - m[0][1] * c01 + m[0][2] * c02;
+    }
+    float determinant(mat4 m) {
+      float a0 = m[0][0] * m[1][1] - m[1][0] * m[0][1];
+      float a1 = m[0][0] * m[1][2] - m[1][0] * m[0][2];
+      float a2 = m[0][0] * m[1][3] - m[1][0] * m[0][3];
+      float a3 = m[0][1] * m[1][2] - m[1][1] * m[0][2];
+      float a4 = m[0][1] * m[1][3] - m[1][1] * m[0][3];
+      float a5 = m[0][2] * m[1][3] - m[1][2] * m[0][3];
+      float b0 = m[2][0] * m[3][1] - m[3][0] * m[2][1];
+      float b1 = m[2][0] * m[3][2] - m[3][0] * m[2][2];
+      float b2 = m[2][0] * m[3][3] - m[3][0] * m[2][3];
+      float b3 = m[2][1] * m[3][2] - m[3][1] * m[2][2];
+      float b4 = m[2][1] * m[3][3] - m[3][1] * m[2][3];
+      float b5 = m[2][2] * m[3][3] - m[3][2] * m[2][3];
+      return a0 * b5 - a1 * b4 + a2 * b3 + a3 * b2 - a4 * b1 + a5 * b0;
+    }
+    float abs(mat2 m) {
+      return determinant(m);
+    }
+    float abs(mat3 m) {
+      return determinant(m);
+    }
+    float abs(mat4 m) {
+      return determinant(m);
+    }
+    addable summation_add(addable x, complex y) {
+      return addable(add(x.c, y), 0., mat2(0.), mat3(0.), mat4(0.), vec2(0.), vec3(0.), vec4(0.));
+    }
+    addable summation_add(addable x, float y) {
+      return addable(complex(0.,0.), x.f + y, mat2(0.), mat3(0.), mat4(0.), vec2(0.), vec3(0.), vec4(0.));
+    }
+    addable summation_add(addable x, mat2 y) {
+      return addable(complex(0.,0.), 0., x.a2 + y, mat3(0.), mat4(0.), vec2(0.), vec3(0.), vec4(0.));
+    }
+    addable summation_add(addable x, mat3 y) {
+      return addable(complex(0.,0.), 0., mat2(0.), x.a3 + y, mat4(0.), vec2(0.), vec3(0.), vec4(0.));
+    }
+    addable summation_add(addable x, mat4 y) {
+      return addable(complex(0.,0.), 0., mat2(0.), mat3(0.), x.a4 + y, vec2(0.), vec3(0.), vec4(0.));
+    }
+    addable summation_add(addable x, vec2 y) {
+      return addable(complex(0.,0.), 0., mat2(0.), mat3(0.), mat4(0.), x.v2 + y, vec3(0.), vec4(0.));
+    }
+    addable summation_add(addable x, vec3 y) {
+      return addable(complex(0.,0.), 0., mat2(0.), mat3(0.), mat4(0.), vec2(0.), x.v3 + y, vec4(0.));
+    }
+    addable summation_add(addable x, vec4 y) {
+      return addable(complex(0.,0.), 0., mat2(0.), mat3(0.), mat4(0.), vec2(0.), vec3(0.), x.v4 + y);
+    }
+    complex convert_addable(addable x, complex y) {
+      return x.c;
+    }
+    float convert_addable(addable x, float y) {
+      return x.f;
+    }
+    mat2 convert_addable(addable x, mat2 y) {
+      return x.a2;
+    }
+    mat3 convert_addable(addable x, mat3 y) {
+      return x.a3;
+    }
+    mat4 convert_addable(addable x, mat4 y) {
+      return x.a4;
+    }
+    vec2 convert_addable(addable x, vec2 y) {
+      return x.v2;
+    }
+    vec3 convert_addable(addable x, vec3 y) {
+      return x.v3;
+    }
+    vec4 convert_addable(addable x, vec4 y) {
+      return x.v4;
+    }
+    multiplicable product_multiply(multiplicable x, complex y) {
+      return multiplicable(multiply(x.c, y), 0., mat2(0.), mat3(0.), mat4(0.));
+    }
+    multiplicable product_multiply(multiplicable x, float y) {
+      return multiplicable(complex(0.0, 0.0), x.f * y, mat2(0.), mat3(0.), mat4(0.));
+    }
+    multiplicable product_multiply(multiplicable x, mat2 y) {
+      return multiplicable(complex(0.0, 0.0), 0., x.a2 * y, mat3(0.), mat4(0.));
+    }
+    multiplicable product_multiply(multiplicable x, mat3 y) {
+      return multiplicable(complex(0.0, 0.0), 0., mat2(0.), x.a3 * y, mat4(0.));
+    }
+    multiplicable product_multiply(multiplicable x, mat4 y) {
+      return multiplicable(complex(0.0, 0.0), 0., mat2(0.), mat3(0.), x.a4 * y);
+    }
+    complex convert_multiplicable(multiplicable x, complex y) {
+      return x.c;
+    }
+    float convert_multiplicable(multiplicable x, float y) {
+      return x.f;
+    }
+    mat2 convert_multiplicable(multiplicable x, mat2 y) {
+      return x.a2;
+    }
+    mat3 convert_multiplicable(multiplicable x, mat3 y) {
+      return x.a3;
+    }
+    mat4 convert_multiplicable(multiplicable x, mat4 y) {
+      return x.a4;
     }
 
     ${
@@ -917,23 +1388,27 @@ function generateGLSL() {
     `)).join(`
     `)}
 
-    ${mainOutputGLSLSignature} brightness(${mainInputGLSLSignature}) {
-      return ${brightnessExpression};
+    ${mainOutputGLSLSignature} main_output(${mainInputGLSLSignature}) {
+      ${topLevelPrefixStrings.join("\n").split("\n").join(`
+      `)}
+      ${prefixStrings.join("\n").split("\n").join(`
+      `)}
+      return ${mainOutputExpression};
     }
 
     void main() {
       float x = min_x + (max_x - min_x) * gl_FragCoord.x / width;
       float y = min_y + (max_y - min_y) * gl_FragCoord.y / height;
       float t = time * unit_t;
-      ${mainOutputGLSLSignature} outputValue = brightness(${mainInputGLSLVariables});
+      ${mainOutputGLSLSignature} outputValue = main_output(${mainInputGLSLVariables});
       ${mainOutputGLSLSignature === "float_float_float" ? 
-        String.raw`vec3 colour = vec3(outputValue.arg0, outputValue.arg1, outputValue.arg2);` :
-        String.raw`vec3 colour = vec3(outputValue);`
+          String.raw`vec3 colour = vec3(outputValue.arg0, outputValue.arg1, outputValue.arg2);` :
+          String.raw`vec3 colour = vec3(outputValue);`
       }
       gl_FragColor = vec4((colour - vec3(min_value))/(max_value-min_value), 1.0);
     }`);
 
-  return [vertSrc, fragSrc];
+  return [vertSrc, processGlsl(fragSrc)];
 }
 
 const clearDefinitionAndConstantElements = () => {
@@ -975,7 +1450,6 @@ const createNewFunctionDefinitionElement = () => {
     };
     userEquationMathfield.inlineShortcuts = {
       ...userEquationMathfield.inlineShortcuts,
-      ...equationInlineShortcuts,
     };
     userEquationMathfield.onfocus = () => {
       mathVirtualKeyboard.layouts = [
@@ -998,6 +1472,7 @@ const createNewFunctionDefinitionElement = () => {
       mathVirtualKeyboard.layouts = {
         rows: [
           [ "\\R", "\\R^2", "\\R^3", "\\R^4", "\\C", "\\times", ],
+          [ "\\R^{2 \\times 2}", "\\R^{3\\times 3}", "\\R^{4 \\times 4}"],
           commands,
         ]
       };
@@ -1127,6 +1602,7 @@ document.querySelector("#save-button").onclick = () => {
 async function loadExample(example) {
   const examplesPath = "/examples/";
   const valueToExampleFile = {
+    "general-examples": null,
     "simple-example": "simple-example.json",
     "colour-example": "colour-example.json",
     "mandelbrot": "mandelbrot.json",
@@ -1136,6 +1612,12 @@ async function loadExample(example) {
     "ray-tracing-3": "ray-tracing-3.json",
     "ray-marching-1": "ray-marching-1.json",
     "ray-marching-2": "ray-marching-2.json",
+    "testing-examples": null,
+    "complex-exponential": "complex-exponential.json",
+    "complex-taylor-series": "complex-taylor-series.json",
+    "matrix-exponential": "matrix-exponential.json",
+    "complex-product-sum": "complex-product-sum.json",
+    "matrix-product-sum": "matrix-product-sum.json",
   }
 
   const exampleFile = valueToExampleFile?.[example];
@@ -1161,7 +1643,7 @@ function loadEquationsFromObject(data) {
   for (let id of configSelectors) {
     document.querySelector(id).value =
       data?.[topLevelMap["settings"]]?.[configSelectorsMap[id].shortName]
-        ?? configSelectorsMap[id].initial;
+      ?? configSelectorsMap[id].initial;
   }
   if (Array.isArray(data?.[topLevelMap["functions"]])) {
     for (let functionData of data?.[topLevelMap["functions"]]) {
@@ -1316,7 +1798,7 @@ document.querySelector("#load-button").onclick = () => {
     reader.readAsText(file, "UTF-8");
     reader.onload = readerEvent => {
       loadEquationsFromObject(JSON.parse(readerEvent.target.result));
-      animate();
+      //animate();
     }
   }
   input.click();
