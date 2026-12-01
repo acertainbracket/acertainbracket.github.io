@@ -1,7 +1,7 @@
 {
     "dependencies": {
-        "p5": "2.2.1",
-        "@cortex-js/compute-engine": "0.53.0",
+        "p5": "2.2.3",
+        "@cortex-js/compute-engine": "0.55.6",
         "mathlive": "0.108.3"
     }
 }
