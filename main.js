@@ -1,5 +1,4 @@
 const nodeMode = ["localhost", "127.0.0.1"].includes(window.location.hostname) && !window.navigator.onLine;
-
 let ComputeEngine;
 let LATEX_DICTIONARY;
 let LatexSyntax;
@@ -33,13 +32,17 @@ if (nodeMode) {
     import("https://unpkg.com/mathlive@0.108.3?module"),
 ]).then(importModules);
 }
-const parseFunctionSymbol = symbol => {
-  if (!Array.isArray(symbol)) {
-    return symbol
+
+const parseSubscript = node => {
+  if (Array.isArray(node)) {
+    return "start_" + node.map(parseSubscript).join("_") + "_end";
   }
-  return `${symbol[1]}_${symbol[2]}`;
-  //return `${symbol[1]}_${symbol[2][1]}_${symbol[2][2]}`;
+  if (node === "','") {
+    return "comma";
+  }
+  return node;
 }
+
 const fix = s => ({insert: s, label: s,  shift: s.toUpperCase()})
 const operations = [
   [
@@ -246,9 +249,6 @@ const constantSelectorsReverseMap = reverseMapping(constantSelectorsMap);
 const constantSelectors = Object.keys(constantSelectorsMap);
 
 const brightnessEquationElement = document.querySelector("#equation");
-brightnessEquationElement.inlineShortcuts = {
-  ...brightnessEquationElement.inlineShortcuts,
-};
 
 let compIterations = {};
 let sumIterations = {};
@@ -294,22 +294,23 @@ let sketch = p5 => {
         p5.shader(s);
         canvasAnimationMode =
           document.querySelector("#animation-mode").value;
+        const getValue = element => element.expression.evaluate({numericApproximation: true}).toString();
         s.setUniform("min_value",
-          document.querySelector("#min-value").expression.evaluate());
+          getValue(document.querySelector("#min-value")));
         s.setUniform("max_value",
-          document.querySelector("#max-value").expression.evaluate());
+          getValue(document.querySelector("#max-value")));
         s.setUniform("width", canvasWidth);
         s.setUniform("height", canvasHeight);
         s.setUniform("min_x",
-          document.querySelector("#min-x").expression.evaluate());
+          getValue(document.querySelector("#min-x")));
         s.setUniform("max_x",
-          document.querySelector("#max-x").expression.evaluate());
+          getValue(document.querySelector("#max-x")));
         s.setUniform("min_y",
-          document.querySelector("#min-y").expression.evaluate());
+          getValue(document.querySelector("#min-y")));
         s.setUniform("max_y",
-          document.querySelector("#max-y").expression.evaluate());
+          getValue(document.querySelector("#max-y")));
         s.setUniform("unit_t",
-          document.querySelector("#unit-t").expression.evaluate());
+          getValue(document.querySelector("#unit-t")));
         if (canvasAnimationMode === "video") {
           p5.frameRate(canvasFrameRate);
           t0 = p5.millis();
@@ -437,7 +438,7 @@ const operationDict = {
         amount: node[2],
         ...symbolsMap[functionSymbol]
       });
-      return `${functionSymbol}_iterate_${node[2]}`;
+      return `${functionSymbol}_iterate_${parseConstantExpression(node[2])}`;
     }
     if (Number.isInteger(node[2]) && node[2] <= 4) {
       return `power_${node[2]}(${mj2gl(node[1], topLevelPrefixStrings, prefixStrings)})`;
@@ -446,6 +447,7 @@ const operationDict = {
   },
   "Complex": (node, topLevelPrefixStrings, prefixStrings) => `complex(${mj2gl(node[1], topLevelPrefixStrings, prefixStrings)}, ${mj2gl(node[2], topLevelPrefixStrings, prefixStrings)})`,
   "Re": (node, topLevelPrefixStrings, prefixStrings) => `real_part(${mj2gl(node[1], topLevelPrefixStrings, prefixStrings)})`,
+  "Im": (node, topLevelPrefixStrings, prefixStrings) => `imaginary_part(${mj2gl(node[1], topLevelPrefixStrings, prefixStrings)})`,
   "Add": (node, topLevelPrefixStrings, prefixStrings) => {
     if (prefixStrings === null) {
       return node.length === 3 ?
@@ -505,20 +507,19 @@ const operationDict = {
       return `mat${rows}(${node[1].slice(1).map(list => list.slice(1).map(entry => mj2gl(entry, topLevelPrefixStrings, prefixStrings)))})`;
     }
   },
-  "Subscript": (node, topLevelPrefixStrings, prefixStrings) => `${mj2gl(node[1], topLevelPrefixStrings, prefixStrings)}_${typeof node[2] === "number" ? node[2] : mj2gl(node[2], topLevelPrefixStrings, prefixStrings)}`,
+  "Subscript": (node, topLevelPrefixStrings, prefixStrings) => `${mj2gl(node[1], topLevelPrefixStrings, prefixStrings)}_${parseSubscript(node[2])}`,
   "Apply": (node, topLevelPrefixStrings, prefixStrings) => `${mj2gl(node[1], topLevelPrefixStrings, prefixStrings)}(${node.slice(2).map(otherNode => mj2gl(otherNode, topLevelPrefixStrings, prefixStrings)).join(",")})`,
   "Predicate": (node, topLevelPrefixStrings, prefixStrings) => mj2gl([node[1], ...node.slice(2)], topLevelPrefixStrings, prefixStrings),
   "InvisibleOperator": (node, topLevelPrefixStrings, prefixStrings) => {
     if (node.length > 3) {
       return mj2gl(["InvisibleOperator", node[1], ["InvisibleOperator", ...node.slice(2)]], topLevelPrefixStrings, prefixStrings);
-    } if (
+    }
+    if (
         node?.[1]?.[0] === "Power"
           && Object.hasOwn(symbolsMap, parseMjSymbol(node?.[1]?.[1]))
-          && Number.isInteger(node?.[1]?.[2])
-          && node?.[1]?.[2] > 0
           && node?.[2]?.[0] === "Delimiter"
     ) {
-      const functionSymbol = parseFunctionSymbol(node[1][1]);
+      const functionSymbol = parseMjSymbol(node[1][1]);
       const amount = node[1][2];
       const mjInputs = Array.isArray(node[2][1]) ? node[2][1].slice(1) : [node[2][1]];
 
@@ -534,12 +535,12 @@ const operationDict = {
           symbolsMap[functionSymbol].inputSignature[index] === "complex" ?
             `injection_map(${mj2gl(child, topLevelPrefixStrings, prefixStrings)})` :
             mj2gl(child, topLevelPrefixStrings, prefixStrings))
-      return `${functionSymbol}_iterate_${amount}(${glInputs.join(",")})`;
+      return `${functionSymbol}_iterate_${parseConstantExpression(amount)}(${glInputs.join(",")})`;
     } if (node?.[1]?.[0] === "Power" && node?.[1]?.[2]?.[0] === "InvisibleOperator" && node?.[1]?.[2]?.[1]?.[2]?.[1] === "'\\circ'") {
       return mj2gl(["Tuple", ["Power", node?.[1]?.[1], ['', '', node?.[1]?.[2]?.[2]]], ["Tuple", ...node?.[2]?.[1].slice(1)]], topLevelPrefixStrings, prefixStrings);
     } if (node?.[2]?.[0] === "Delimiter" && node?.[2]?.[1]?.[0] === "Sequence") {
       return mj2gl([node?.[1], ...node?.[2]?.[1].slice(1)], topLevelPrefixStrings, prefixStrings);
-    } if (node?.[2]?.[0] === "Delimiter" && Object.hasOwn(symbolsMap, parseMjSymbol(node?.[1]))) {
+    } if (node?.[2]?.[0] === "Delimiter" && (node?.[1] in operationDict || Object.hasOwn(symbolsMap, parseMjSymbol(node?.[1])))) {
       return mj2gl([node?.[1], node?.[2]?.[1]], topLevelPrefixStrings, prefixStrings);
     }
     return mj2gl(["Multiply", ...node.slice(1)], topLevelPrefixStrings, prefixStrings)
@@ -631,10 +632,18 @@ function mj2gl(node, topLevelPrefixStrings, prefixStrings) {
   }
 }
 
+function parseConstantExpression(node) {
+  if (Array.isArray(node)) {
+    return "start_" + node.map(parseConstantExpression).join("_") + "_end";
+  } else {
+    return node;
+  }
+}
+
 function parseMjSymbol(node) {
   if (Array.isArray(node)) {
     if (node[0] === "Subscript") {
-      return `${parseMjSymbol(node[1])}_${parseMjSymbol(node[2])}`;
+      return `${parseMjSymbol(node[1])}_${parseSubscript(node[2])}`;
     } 
     return `(Error: expected symbol but got ${node})`;
   }
@@ -663,7 +672,6 @@ function declareFunctions(definitionElements) {
   });
   MathfieldElement.computeEngine = computeEngine;
 
-
   const functionDeclarations = [];
   const allSignatures = new Set(["float_float_float"]);
 
@@ -676,11 +684,16 @@ function declareFunctions(definitionElements) {
       definitionElement.querySelector(".user-function-inputs");
     const functionSymbol = parseMjSymbol(computeEngine.parse(processLatex(symbolElement.getValue()), {form: 'raw'}).json);
     const functionInputs =
-      JSON.parse(inputsElement.getValue("math-json"));
+      computeEngine.parse(processLatex(inputsElement.getValue()), {form: 'raw'}).json;
     const variables =
-      Array.isArray(functionInputs) ? functionInputs.slice(1) : [functionInputs];
+      Array.isArray(functionInputs)
+        && Array.isArray(functionInputs[1])
+        && functionInputs[1][0] === "Sequence"
+        ? functionInputs[1].slice(1).map(parseMjSymbol)
+        : [parseMjSymbol(functionInputs)];
 
     const mathjson2glsl = {
+      '"B_doublestruck"': "bool",
       '"RealNumbers"': "float",
       '["Power","RealNumbers",2]': "vec2",
       '["Power","RealNumbers",3]': "vec3",
@@ -710,6 +723,7 @@ function declareFunctions(definitionElements) {
       [mathjson2glsl[JSON.stringify(outputSignatureTree)]] :
       outputSignatureTree.slice(1).map(node => mathjson2glsl[JSON.stringify(node)]);
 
+
     if (inputSignature.length > 1) {
       allSignatures.add(inputSignature.join("_"));
     }
@@ -737,11 +751,12 @@ function declareFunctions(definitionElements) {
 }
 
 function defineConstants(constantElements) {
+  const computeEngine = new ComputeEngine();
   return constantElements.map(constantElement => {
     const symbolElement = constantElement.querySelector(".user-constant-symbol");
     const valueElement = constantElement.querySelector(".user-constant-value");
-    const symbolString = JSON.parse(symbolElement.getValue("math-json"));
-    const valueString = mj2gl(JSON.parse(valueElement.getValue("math-json")), null);
+    const symbolString = parseMjSymbol(computeEngine.parse(processLatex(symbolElement.getValue()), {form: 'raw'}).json);
+    const valueString = mj2gl(JSON.parse(valueElement.getValue("math-json")), null, null);
     return fixPad(`
       #define ${symbolString} ${valueString}`);
   });
@@ -792,18 +807,18 @@ function generateFunctions(
           Object.hasOwn(compIterations, functionSymbol) ?
             (compIterations[functionSymbol].map(({symbol, amount}) => (
               inputSignature.length > 1 ? fixPad(`
-        ${outputSignature.join("_")} ${symbol}_iterate_${amount}(${
+        ${outputSignature.join("_")} ${symbol}_iterate_${parseConstantExpression(amount)}(${
           inputSignature.map((type, i) => `${type} arg${i}`).join(", ")
         }) {
           ${outputSignature.join("_")} value = to_tuple(${inputSignature.map((type, i) => `arg${i}`).join(",")});
-          for (int loopIndex = 0; loopIndex < ${amount}; loopIndex++) {
+          for (float loopIndex = 0.0; loopIndex < ${mj2gl(amount, null, null)}; loopIndex++) {
             value = ${symbol}(value);
           }
           return value;
         }`) : "") + "\n" + fixPad(`
-        ${outputSignature.join("_")} ${symbol}_iterate_${amount}(${inputSignature.join("_")} arg) {
+        ${outputSignature.join("_")} ${symbol}_iterate_${parseConstantExpression(amount)}(${inputSignature.join("_")} arg) {
           ${outputSignature.join("_")} value = arg;
-          for (int loopIndex = 0; loopIndex < ${amount}; loopIndex++) {
+          for (float loopIndex = 0.0; loopIndex < ${mj2gl(amount, null, null)}; loopIndex++) {
             value = ${symbol}(value);
           }
           return value;
@@ -864,7 +879,7 @@ function generateGLSL() {
 
   let declared = new Set();
   for (let {functionSymbol, variables} of functionDeclarations) {
-    const symbolString = parseFunctionSymbol(functionSymbol);
+    const symbolString = parseMjSymbol(functionSymbol);
 
     if (!declared.has(symbolString)) {
       equationComputeEngine.declare(symbolString, `(x:number)->number`);
@@ -877,6 +892,13 @@ function generateGLSL() {
       ...symbols
     ];
   equationComputeEngine.latexDictionary = new LatexSyntax({dictionary});
+  const equationInlineShortcuts = {
+    "log": "\\log",
+  };
+  brightnessEquationElement.inlineShortcuts = {
+    ...brightnessEquationElement.inlineShortcuts,
+    ...equationInlineShortcuts,
+  };
 
   const latex = processLatex(brightnessEquationElement.getValue());
   const mathJSON = equationComputeEngine.parse(latex, {form: 'raw'}).json;
@@ -925,7 +947,7 @@ function generateGLSL() {
     #define addable_zero addable(complex(0., 0.), 0., mat2(0.), mat3(0.), mat4(0.), vec2(0.), vec3(0.), vec4(0.))
     #define multiplicable_one multiplicable(complex(1., 0.), 1., mat2(1.), mat3(1.), mat4(1.))
 
-    #define MAX_MATRIX_POWER_ITERATIONS 8
+    #define MAX_MATRIX_POWER_ITERATIONS 8.0
 
     ${
       constantDefinitionStrings.join(`
@@ -979,6 +1001,12 @@ function generateGLSL() {
     }
     float real_part(complex z) {
       return z.re;
+    }
+    float imaginary_part(float x) {
+      return 0.0;
+    }
+    float imaginary_part(complex z) {
+      return z.im;
     }
     complex injection_map(float x) {
       return complex(x, 0.0);
@@ -1225,11 +1253,14 @@ function generateGLSL() {
     complex exponential(complex x) {
       return multiply(exp(x.re), cis(x.im));
     }
+    complex log(complex z) {
+      return complex(log(abs(z)), atan(z.im, z.re));
+    }
     mat2 power(mat2 left, float right) {
       mat2 result_x = left;
       mat2 result_y = mat2(1.);
       float power = floor(right);
-      for (int index = 0; index < MAX_MATRIX_POWER_ITERATIONS; index++) {
+      for (float index = 0.0; index < MAX_MATRIX_POWER_ITERATIONS; index++) {
         result_y = (power > 1.0 && mod(power, 2.0) == 1.0) ? result_x * result_y : result_y;
         power = (power > 1.0 && mod(power, 2.0) == 1.0) ? power - 1.0 : power;
         result_x = (power > 1.0) ? result_x * result_x : result_x;
@@ -1442,6 +1473,9 @@ const createNewFunctionDefinitionElement = () => {
     e.target.closest(".user-function-definition").remove();
   }
   const setupElement = () => {
+    const equationInlineShortcuts = {
+      "log": "\\log",
+    }
     userFunctionSymbolMathfield.onfocus = () => {
       mathVirtualKeyboard.layouts = [romanLayout(false), greekLayout(false)];
     };
@@ -1450,6 +1484,7 @@ const createNewFunctionDefinitionElement = () => {
     };
     userEquationMathfield.inlineShortcuts = {
       ...userEquationMathfield.inlineShortcuts,
+      ...equationInlineShortcuts,
     };
     userEquationMathfield.onfocus = () => {
       mathVirtualKeyboard.layouts = [
@@ -1463,6 +1498,8 @@ const createNewFunctionDefinitionElement = () => {
       "C": "\\C",
       "r": "\\R",
       "R": "\\R",
+      "b": "\\mathbb{B}",
+      "B": "\\mathbb{B}",
     };
     inputSignatureMathfield.inlineShortcuts = {
       ...inputSignatureMathfield.inlineShortcuts,
@@ -1471,7 +1508,7 @@ const createNewFunctionDefinitionElement = () => {
     inputSignatureMathfield.onfocus = () => {
       mathVirtualKeyboard.layouts = {
         rows: [
-          [ "\\R", "\\R^2", "\\R^3", "\\R^4", "\\C", "\\times", ],
+          [ "\\R", "\\R^2", "\\R^3", "\\R^4", "\\C", "\\mathbb{B}", "\\times", ],
           [ "\\R^{2 \\times 2}", "\\R^{3\\times 3}", "\\R^{4 \\times 4}"],
           commands,
         ]
@@ -1484,7 +1521,8 @@ const createNewFunctionDefinitionElement = () => {
     outputSignatureMathfield.onfocus = () => {
       mathVirtualKeyboard.layouts = {
         rows: [
-          [ "\\R", "\\R^2", "\\R^3", "\\R^4", "\\C", "\\times", ],
+          [ "\\R", "\\R^2", "\\R^3", "\\R^4", "\\C", "\\mathbb{B}", "\\times", ],
+          [ "\\R^{2 \\times 2}", "\\R^{3\\times 3}", "\\R^{4 \\times 4}"],
           commands,
         ]
       };
