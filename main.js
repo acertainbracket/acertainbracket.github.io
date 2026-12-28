@@ -33,6 +33,34 @@ if (nodeMode) {
 ]).then(importModules);
 }
 
+const MATRIX_TYPES = [2, 3, 4].map(n => [2, 3, 4].map(m => `mat${n}x${m}`)).flat();
+const PRIMITIVE_ADDABLE_TYPES = [...MATRIX_TYPES, "float", "vec2", "vec3", "vec4"];
+const PRIMITIVE_MULTIPLICABLE_TYPE_TRIPLES = [
+  ["float", "float", "float"],
+  ...[2, 3, 4].map(n => [`float`, `vec${n}`, `vec${n}`]),
+  ...[2, 3, 4].map(n => [2, 3, 4].map(m => [`float`, `mat${n}x${m}`, `mat${n}x${m}`])).flat(),
+  ...[2, 3, 4].map(n => [`mat${n}`, `vec${n}`, `vec${n}`]),
+  ...[2, 3, 4].map(n => [2, 3, 4].map(k => [2, 3, 4].map(m => [`mat${n}x${k}`, `mat${k}x${m}`, `mat${n}x${m}`])).flat()).flat(),
+];
+
+const EQUATION_INLINE_SHORTCUTS = {
+  "log": "\\log",
+  "re": "\\operatorname{Re}",
+  "im": "\\operatorname{Im}",
+  "arcsinh": "\\operatorname{arcsinh}",
+  "arccot": "\\operatorname{arccot}",
+};
+
+const SIGNATURE_INLINE_SHORTCUTS = {
+  "*": "\\times",
+  "c": "\\C",
+  "C": "\\C",
+  "r": "\\R",
+  "R": "\\R",
+  "b": "\\mathbb{B}",
+  "B": "\\mathbb{B}",
+};
+
 const parseSubscript = node => {
   if (Array.isArray(node)) {
     return "start_" + node.map(parseSubscript).join("_") + "_end";
@@ -86,6 +114,16 @@ const operations = [
   ],
 ].map(row => row.map(key => ({class: "hide-shift", ...key})));
 const commands = ["[shift]", "[left]", "[right]", "[backspace]", "[undo]", "[redo]"];
+const signatureLayout = {
+  rows: [
+    ["\\R^{2 \\times 2}", "\\R^{2\\times 3}", "\\R^{2 \\times 4}"],
+    ["\\R^{3 \\times 2}", "\\R^{3\\times 3}", "\\R^{3 \\times 4}"],
+    ["\\R^{4 \\times 2}", "\\R^{4\\times 3}", "\\R^{4 \\times 4}"],
+    ["\\R", "\\R^2", "\\R^3", "\\R^4"],
+    ["\\C", "\\mathbb{B}", "\\times"],
+    commands,
+  ]
+};
 const romanLayout = withOperations => ({
   label: "abc",
   rows: [
@@ -416,17 +454,29 @@ const parseErrors = (fragSrc, errorString) => {
 }
 
 const operationDict = {
-  "Log": (node, topLevelPrefixStrings, prefixStrings) => `log(${mj2gl(node[1], topLevelPrefixStrings, prefixStrings)})`,
+  "Log": (node, topLevelPrefixStrings, prefixStrings) => `my_log(${mj2gl(node[1], topLevelPrefixStrings, prefixStrings)})`,
   "Cos": (node, topLevelPrefixStrings, prefixStrings) => `cos(${mj2gl(node[1], topLevelPrefixStrings, prefixStrings)})`,
   "Arccos": (node, topLevelPrefixStrings, prefixStrings) => `acos(${mj2gl(node[1], topLevelPrefixStrings, prefixStrings)})`,
   "Sin": (node, topLevelPrefixStrings, prefixStrings) => `sin(${mj2gl(node[1], topLevelPrefixStrings, prefixStrings)})`,
   "Arcsin": (node, topLevelPrefixStrings, prefixStrings) => `asin(${mj2gl(node[1], topLevelPrefixStrings, prefixStrings)})`,
   "Tan": (node, topLevelPrefixStrings, prefixStrings) => `tan(${mj2gl(node[1], topLevelPrefixStrings, prefixStrings)})`,
   "Arctan": (node, topLevelPrefixStrings, prefixStrings) => `atan(${mj2gl(node[1], topLevelPrefixStrings, prefixStrings)})`,
+  "Sec": (node, topLevelPrefixStrings, prefixStrings) => `sec(${mj2gl(node[1], topLevelPrefixStrings, prefixStrings)})`,
+  "Arcsec": (node, topLevelPrefixStrings, prefixStrings) => `asec(${mj2gl(node[1], topLevelPrefixStrings, prefixStrings)})`,
+  "Csc": (node, topLevelPrefixStrings, prefixStrings) => `csc(${mj2gl(node[1], topLevelPrefixStrings, prefixStrings)})`,
+  "Arccsc": (node, topLevelPrefixStrings, prefixStrings) => `acsc(${mj2gl(node[1], topLevelPrefixStrings, prefixStrings)})`,
+  "Cot": (node, topLevelPrefixStrings, prefixStrings) => `cot(${mj2gl(node[1], topLevelPrefixStrings, prefixStrings)})`,
+  "Arccot": (node, topLevelPrefixStrings, prefixStrings) => `acot(${mj2gl(node[1], topLevelPrefixStrings, prefixStrings)})`,
+  "Sinh": (node, topLevelPrefixStrings, prefixStrings) => `sinh(${mj2gl(node[1], topLevelPrefixStrings, prefixStrings)})`,
+  "Arsinh": (node, topLevelPrefixStrings, prefixStrings) => `asinh(${mj2gl(node[1], topLevelPrefixStrings, prefixStrings)})`,
+  "Cosh": (node, topLevelPrefixStrings, prefixStrings) => `cosh(${mj2gl(node[1], topLevelPrefixStrings, prefixStrings)})`,
+  "Arcosh": (node, topLevelPrefixStrings, prefixStrings) => `acosh(${mj2gl(node[1], topLevelPrefixStrings, prefixStrings)})`,
+  "Tanh": (node, topLevelPrefixStrings, prefixStrings) => `tanh(${mj2gl(node[1], topLevelPrefixStrings, prefixStrings)})`,
+  "Artanh": (node, topLevelPrefixStrings, prefixStrings) => `atanh(${mj2gl(node[1], topLevelPrefixStrings, prefixStrings)})`,
   "Sqrt": (node, topLevelPrefixStrings, prefixStrings) => `sqrt(${mj2gl(node[1], topLevelPrefixStrings, prefixStrings)})`,
   "Floor": (node, topLevelPrefixStrings, prefixStrings) => `floor(${mj2gl(node[1], topLevelPrefixStrings, prefixStrings)})`,
   "Ceil": (node, topLevelPrefixStrings, prefixStrings) => `ceil(${mj2gl(node[1], topLevelPrefixStrings, prefixStrings)})`,
-  "Abs": (node, topLevelPrefixStrings, prefixStrings) => `abs(${mj2gl(node[1], topLevelPrefixStrings, prefixStrings)})`,
+  "Abs": (node, topLevelPrefixStrings, prefixStrings) => `my_abs(${mj2gl(node[1], topLevelPrefixStrings, prefixStrings)})`,
   "Power": (node, topLevelPrefixStrings, prefixStrings) => {
     if (Object.hasOwn(symbolsMap, parseMjSymbol(node?.[1]))) {
       const functionSymbol = parseMjSymbol(node?.[1])
@@ -507,6 +557,7 @@ const operationDict = {
       return `mat${rows}(${node[1].slice(1).map(list => list.slice(1).map(entry => mj2gl(entry, topLevelPrefixStrings, prefixStrings)))})`;
     }
   },
+  "Transpose": (node, topLevelPrefixStrings, prefixStrings) => `transpose(${mj2gl(node[1])})`,
   "Subscript": (node, topLevelPrefixStrings, prefixStrings) => `${mj2gl(node[1], topLevelPrefixStrings, prefixStrings)}_${parseSubscript(node[2])}`,
   "Apply": (node, topLevelPrefixStrings, prefixStrings) => `${mj2gl(node[1], topLevelPrefixStrings, prefixStrings)}(${node.slice(2).map(otherNode => mj2gl(otherNode, topLevelPrefixStrings, prefixStrings)).join(",")})`,
   "Predicate": (node, topLevelPrefixStrings, prefixStrings) => mj2gl([node[1], ...node.slice(2)], topLevelPrefixStrings, prefixStrings),
@@ -695,12 +746,19 @@ function declareFunctions(definitionElements) {
     const mathjson2glsl = {
       '"B_doublestruck"': "bool",
       '"RealNumbers"': "float",
+      '["Power","RealNumbers",1]': "float",
       '["Power","RealNumbers",2]': "vec2",
       '["Power","RealNumbers",3]': "vec3",
       '["Power","RealNumbers",4]': "vec4",
       '["Power","RealNumbers",["Multiply",2,2]]': 'mat2',
       '["Power","RealNumbers",["Multiply",3,3]]': 'mat3',
       '["Power","RealNumbers",["Multiply",4,4]]': 'mat4',
+      '["Power","RealNumbers",["Multiply",2,3]]': 'mat2x3',
+      '["Power","RealNumbers",["Multiply",2,4]]': 'mat2x4',
+      '["Power","RealNumbers",["Multiply",3,2]]': 'mat3x2',
+      '["Power","RealNumbers",["Multiply",3,4]]': 'mat3x4',
+      '["Power","RealNumbers",["Multiply",4,2]]': 'mat4x2',
+      '["Power","RealNumbers",["Multiply",4,3]]': 'mat4x3',
       '"ComplexNumbers"': "complex",
     }
 
@@ -850,8 +908,6 @@ function generateGLSL() {
   equationComputeEngine.declare("CustomBoolean", `(x: number)-> number`);
   equationComputeEngine.declare("Predicate", `(x: number)-> number`);
   equationComputeEngine.declare("CustomImaginaryUnit", "number");
-  equationComputeEngine.declare("Re", `(x:number)->number`);
-  equationComputeEngine.declare("Circ", `(x:number)->number`);
 
   let symbols = [
     {
@@ -868,11 +924,6 @@ function generateGLSL() {
     },
     {
       name: "CustomBoolean",
-      kind: "function",
-    },
-    {
-      name: "Circ",
-      latexTrigger: "\\circ",
       kind: "function",
     },
   ];
@@ -892,12 +943,9 @@ function generateGLSL() {
       ...symbols
     ];
   equationComputeEngine.latexDictionary = new LatexSyntax({dictionary});
-  const equationInlineShortcuts = {
-    "log": "\\log",
-  };
   brightnessEquationElement.inlineShortcuts = {
     ...brightnessEquationElement.inlineShortcuts,
-    ...equationInlineShortcuts,
+    ...EQUATION_INLINE_SHORTCUTS,
   };
 
   const latex = processLatex(brightnessEquationElement.getValue());
@@ -918,12 +966,13 @@ function generateGLSL() {
   );
 
   const vertSrc = fixPad(`
+    #version 300 es
     precision highp float;
     uniform mat4 uModelViewMatrix;
     uniform mat4 uProjectionMatrix;
-    attribute vec3 aPosition;
-    attribute vec2 aTexCoord;
-    varying vec2 vTexCoord;
+    in vec3 aPosition;
+    in vec2 aTexCoord;
+    out vec2 vTexCoord;
 
     void main() {
       vTexCoord = aTexCoord;
@@ -932,6 +981,7 @@ function generateGLSL() {
     }`);
 
   let fragSrc = fixPad(`
+    #version 300 es
     #ifdef GL_FRAGMENT_PRECISION_HIGH
     precision highp float;
     #else
@@ -964,6 +1014,8 @@ function generateGLSL() {
     uniform float min_y;
     uniform float max_y;
     uniform float unit_t;
+    in vec2 vTexCoord;
+    out vec4 fragColor;
 
     struct complex {
       float re;
@@ -1014,7 +1066,10 @@ function generateGLSL() {
     complex injection_map(complex z) {
       return z;
     }
-    float abs(complex z) {
+    float my_abs(float x) {
+      return abs(x);
+    }
+    float my_abs(complex z) {
       return sqrt(z.re * z.re + z.im * z.im);
     }
     complex negate(complex z) {
@@ -1050,27 +1105,14 @@ function generateGLSL() {
     complex add(complex left, complex right) {
       return complex(left.re + right.re, left.im + right.im);
     }
-    float add(float left, float right) {
-      return left + right;
-    }
-    mat2 add(mat2 left, mat2 right) {
-      return left+right;
-    }
-    mat3 add(mat3 left, mat3 right) {
-      return left+right;
-    }
-    mat4 add(mat4 left, mat4 right) {
-      return left+right;
-    }
-    vec2 add(vec2 left, vec2 right) {
-      return left+right;
-    }
-    vec3 add(vec3 left, vec3 right) {
-      return left+right;
-    }
-    vec4 add(vec4 left, vec4 right) {
-      return left+right;
-    }
+    ${
+      PRIMITIVE_ADDABLE_TYPES.map(type => fixPad(`
+        ${type} add(${type} left, ${type} right) {
+          return left + right;
+        }
+    `).split("\n").join(`
+    `)).join(`
+    `)}
     complex multiply(complex left, float right) {
       return complex(right * left.re, right * left.im);
     }
@@ -1083,45 +1125,16 @@ function generateGLSL() {
         left.re * right.im + left.im * right.re
       );
     }
-    float multiply(float left, float right) {
-      return left * right;
-    }
-    mat2 multiply(mat2 left, mat2 right) {
-      return left * right;
-    }
-    mat3 multiply(mat3 left, mat3 right) {
-      return left * right;
-    }
-    mat4 multiply(mat4 left, mat4 right) {
-      return left * right;
-    }
-    vec2 multiply(mat2 left, vec2 right) {
-      return left * right;
-    }
-    vec3 multiply(mat3 left, vec3 right) {
-      return left * right;
-    }
-    vec4 multiply(mat4 left, vec4 right) {
-      return left * right;
-    }
-    vec2 multiply(vec2 left, float right) {
-      return right * left;
-    }
-    vec3 multiply(vec3 left, float right) {
-      return right * left;
-    }
-    vec4 multiply(vec4 left, float right) {
-      return right * left;
-    }
-    vec2 multiply(float left, vec2 right) {
-      return left * right;
-    }
-    vec3 multiply(float left, vec3 right) {
-      return left * right;
-    }
-    vec4 multiply(float left, vec4 right) {
-      return left * right;
-    }
+    // matrices in GLSL are backwards... sad...
+    // writing multiplication as right * left for this reason...
+    ${
+      PRIMITIVE_MULTIPLICABLE_TYPE_TRIPLES.map(([leftType, rightType, resultType]) => fixPad(`
+        ${resultType} multiply(${leftType} left, ${rightType} right) {
+          return right * left;
+        }
+    `).split("\n").join(`
+    `)).join(`
+    `)}
     float multiply(vec2 left, vec2 right) {
       return dot(left,right);
     }
@@ -1253,8 +1266,29 @@ function generateGLSL() {
     complex exponential(complex x) {
       return multiply(exp(x.re), cis(x.im));
     }
-    complex log(complex z) {
-      return complex(log(abs(z)), atan(z.im, z.re));
+    float sec(float x) {
+      return 1.0 / cos(x);
+    }
+    float asec(float x) {
+      return acos(1.0 / x);
+    }
+    float csc(float x) {
+      return 1.0 / sin(x);
+    }
+    float acsc(float x) {
+      return asin(1.0 / x);
+    }
+    float cot(float x) {
+      return cos(x) / sin(x);
+    }
+    float acot(float x) {
+      return Pi / 2.0 - atan(x);
+    }
+    float my_log(float x) {
+      return log(x);
+    }
+    complex my_log(complex z) {
+      return complex(log(my_abs(z)), atan(z.im, z.re));
     }
     mat2 power(mat2 left, float right) {
       mat2 result_x = left;
@@ -1265,6 +1299,9 @@ function generateGLSL() {
         power = (power > 1.0 && mod(power, 2.0) == 1.0) ? power - 1.0 : power;
         result_x = (power > 1.0) ? result_x * result_x : result_x;
         power = (power > 1.0) ? power / 2.0 : power;
+        if (power <= 1.0) {
+          break;
+        }
       }
       return floor(right) == 0.0 ? mat2(1.) : result_x * result_y;
     }
@@ -1272,7 +1309,7 @@ function generateGLSL() {
       if (left.im == 0.0 && left.re == 0.0 && right == 0.0) {
         return complex(1.0, 0.0);
       }
-      return exponential(multiply(right, complex(log(abs(left)), atan(left.im, left.re))));
+      return exponential(multiply(right, complex(log(my_abs(left)), atan(left.im, left.re))));
     }
     complex power(float left, complex right) {
       return multiply(pow(left, right.re), cis(right.im * log(left)));
@@ -1281,53 +1318,23 @@ function generateGLSL() {
       if (left.im == 0.0 && left.re == 0.0 && right.im == 0.0 && right.re == 0.0) {
         return complex(1.0, 0.0);
       }
-      return exponential(multiply(right, complex(log(abs(left)), atan(left.im, left.re))));
-    }
-    float atanh(float x) {
-      return 0.5 * (log(1.0 + x) - log(1.0 - x));
-    }
-    float tanh(float x) {
-      return (exp(2.0 * x) - 1.0)/(exp(2.0 * x) + 1.0); 
+      return exponential(multiply(right, complex(log(my_abs(left)), atan(left.im, left.re))));
     }
     float factorial(float x) {
       // 21! is larger than the maximum precision so we stop the loop at 21
       float result = 1.0;
-      for (float factorial_index = 2.0; factorial_index < 22.0; factorial_index++) {
-        result *= (x >= factorial_index) ? factorial_index : 1.0;
+      for (float factorial_index = 2.0; factorial_index <= min(22.0, x); factorial_index++) {
+        result *= factorial_index;
       }
       return result;
     }
-    float determinant(mat2 m) {
-      return m[0][0] * m[1][1] - m[1][0] * m[0][1];
-    }
-    float determinant(mat3 m) {
-      float c00 = m[1][1] * m[2][2] - m[2][1] * m[1][2];
-      float c01 = m[1][0] * m[2][2] - m[2][0] * m[1][2];
-      float c02 = m[1][0] * m[2][1] - m[2][0] * m[1][1];
-      return m[0][0] * c00 - m[0][1] * c01 + m[0][2] * c02;
-    }
-    float determinant(mat4 m) {
-      float a0 = m[0][0] * m[1][1] - m[1][0] * m[0][1];
-      float a1 = m[0][0] * m[1][2] - m[1][0] * m[0][2];
-      float a2 = m[0][0] * m[1][3] - m[1][0] * m[0][3];
-      float a3 = m[0][1] * m[1][2] - m[1][1] * m[0][2];
-      float a4 = m[0][1] * m[1][3] - m[1][1] * m[0][3];
-      float a5 = m[0][2] * m[1][3] - m[1][2] * m[0][3];
-      float b0 = m[2][0] * m[3][1] - m[3][0] * m[2][1];
-      float b1 = m[2][0] * m[3][2] - m[3][0] * m[2][2];
-      float b2 = m[2][0] * m[3][3] - m[3][0] * m[2][3];
-      float b3 = m[2][1] * m[3][2] - m[3][1] * m[2][2];
-      float b4 = m[2][1] * m[3][3] - m[3][1] * m[2][3];
-      float b5 = m[2][2] * m[3][3] - m[3][2] * m[2][3];
-      return a0 * b5 - a1 * b4 + a2 * b3 + a3 * b2 - a4 * b1 + a5 * b0;
-    }
-    float abs(mat2 m) {
+    float my_abs(mat2 m) {
       return determinant(m);
     }
-    float abs(mat3 m) {
+    float my_abs(mat3 m) {
       return determinant(m);
     }
-    float abs(mat4 m) {
+    float my_abs(mat4 m) {
       return determinant(m);
     }
     addable summation_add(addable x, complex y) {
@@ -1436,7 +1443,7 @@ function generateGLSL() {
           String.raw`vec3 colour = vec3(outputValue.arg0, outputValue.arg1, outputValue.arg2);` :
           String.raw`vec3 colour = vec3(outputValue);`
       }
-      gl_FragColor = vec4((colour - vec3(min_value))/(max_value-min_value), 1.0);
+      fragColor = vec4((colour - vec3(min_value))/(max_value-min_value), 1.0);
     }`);
 
   return [vertSrc, processGlsl(fragSrc)];
@@ -1473,9 +1480,6 @@ const createNewFunctionDefinitionElement = () => {
     e.target.closest(".user-function-definition").remove();
   }
   const setupElement = () => {
-    const equationInlineShortcuts = {
-      "log": "\\log",
-    }
     userFunctionSymbolMathfield.onfocus = () => {
       mathVirtualKeyboard.layouts = [romanLayout(false), greekLayout(false)];
     };
@@ -1484,7 +1488,7 @@ const createNewFunctionDefinitionElement = () => {
     };
     userEquationMathfield.inlineShortcuts = {
       ...userEquationMathfield.inlineShortcuts,
-      ...equationInlineShortcuts,
+      ...EQUATION_INLINE_SHORTCUTS,
     };
     userEquationMathfield.onfocus = () => {
       mathVirtualKeyboard.layouts = [
@@ -1492,40 +1496,17 @@ const createNewFunctionDefinitionElement = () => {
         greekLayout(true),
       ]
     };
-    const signatureInlineShortcuts = {
-      "*": "\\times",
-      "c": "\\C",
-      "C": "\\C",
-      "r": "\\R",
-      "R": "\\R",
-      "b": "\\mathbb{B}",
-      "B": "\\mathbb{B}",
-    };
     inputSignatureMathfield.inlineShortcuts = {
-      ...inputSignatureMathfield.inlineShortcuts,
-      ...signatureInlineShortcuts,
+      ...SIGNATURE_INLINE_SHORTCUTS,
     };
     inputSignatureMathfield.onfocus = () => {
-      mathVirtualKeyboard.layouts = {
-        rows: [
-          [ "\\R", "\\R^2", "\\R^3", "\\R^4", "\\C", "\\mathbb{B}", "\\times", ],
-          [ "\\R^{2 \\times 2}", "\\R^{3\\times 3}", "\\R^{4 \\times 4}"],
-          commands,
-        ]
-      };
+      mathVirtualKeyboard.layouts = signatureLayout;
     }
     outputSignatureMathfield.inlineShortcuts = {
-      ...outputSignatureMathfield.inlineShortcuts,
-      ...signatureInlineShortcuts,
+      ...SIGNATURE_INLINE_SHORTCUTS,
     };
     outputSignatureMathfield.onfocus = () => {
-      mathVirtualKeyboard.layouts = {
-        rows: [
-          [ "\\R", "\\R^2", "\\R^3", "\\R^4", "\\C", "\\mathbb{B}", "\\times", ],
-          [ "\\R^{2 \\times 2}", "\\R^{3\\times 3}", "\\R^{4 \\times 4}"],
-          commands,
-        ]
-      };
+      mathVirtualKeyboard.layouts = signatureLayout;
     }
   }
   clone.querySelector(".left-button").onclick = (e) => {
