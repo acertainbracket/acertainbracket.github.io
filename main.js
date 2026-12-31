@@ -1746,6 +1746,11 @@ function updateModes() {
       "x, y",
       "float x, float y",
     ],
+    "game": [
+      String.raw`\R \times \R`,
+      "x, y",
+      "float x, float y",
+    ],
   }
 
   const [
@@ -1760,12 +1765,14 @@ function updateModes() {
     inputGLSLSignature,
   ] = animationModeMapping?.[animationMode] ?? animationModeMapping["video"];
 
+  const fullName = animationMode === "game" ? name + "_t" : name;
+
   mainName.value =
-    String.raw`\mathrm{${name}}:`;
+    String.raw`\mathrm{${fullName}}:`;
   mainOutput.value = outputSignature;
   mainInput.value = inputSignature;
   mainDefinition.value =
-    String.raw`\mathrm{${name}}(${inputVariables}) = \;`;
+    String.raw`\mathrm{${fullName}}(${inputVariables}) = \;`;
 
   mainOutputGLSLSignature = outputGLSLSignature;
   mainInputGLSLSignature = inputGLSLSignature;
